@@ -31,6 +31,7 @@ import { mulberry32 } from './textures.js'
 //  - distance fog in the horizon colour, stars at night, and tone-mapping
 //    exposure, all following the same blend.
 const SKY_RADIUS = 500
+const SHAFT_LIGHT = new Vector3(0.16, 1, 0.1).normalize()
 
 const skyVertex = /* glsl */ `
   varying vec3 vDir;
@@ -48,9 +49,10 @@ const skyFragment = /* glsl */ `
     float h = vDir.y;
     vec3 col = mix(bottom, top, smoothstep(-0.05, 0.55, h));
     float d = max(dot(normalize(vDir), sunDir), 0.0);
-    col += sunColor * (pow(d, 900.0) * 6.0 + pow(d, 24.0) * 0.25); // disc + halo
+    col += sunColor * (pow(d, 900.0) * 6.0 + pow(d, 24.0) * 0.12); // disc + halo
     col = mix(col, bottom * 0.85, smoothstep(0.0, -0.25, h));      // darker below the horizon
     gl_FragColor = vec4(col, 1.0);
+    #include <colorspace_fragment>
   }`
 
 function sunDirection(elevationDeg, azimuthDeg, out) {
@@ -143,11 +145,16 @@ export function createLighting(scene, renderer, preset) {
   let night = 0 // 0 = day, 1 = night
   let target = 0
   const dir = new Vector3()
+  const aim = new Vector3(0, 1, 0) // where the light comes from
   const tmpA = new Vector3()
   const tmpB = new Vector3()
   const c = new Color()
   const lerp = (a, b, t) => a + (b - a) * t
   const mix = (key, out) => out.set(D[key]).lerp(c.set(N[key]), night)
+
+  // Down the Hole: fog closes in and takes the depths' colour (setAbyss).
+  let abyss = 0
+  const abyssColor = new Color()
 
   function apply() {
     const t = night
@@ -159,7 +166,6 @@ export function createLighting(scene, renderer, preset) {
     mix('hemiSky', hemi.color)
     mix('hemiGround', hemi.groundColor)
     sun.intensity = lerp(D.sunIntensity, N.sunIntensity, t)
-    hemi.intensity = lerp(D.hemiIntensity, N.hemiIntensity, t)
     scene.environmentIntensity = lerp(D.envIntensity, N.envIntensity, t)
     renderer.toneMappingExposure = lerp(D.exposure, N.exposure, t)
     stars.material.opacity = lerp(D.stars, N.stars, t)
@@ -167,12 +173,22 @@ export function createLighting(scene, renderer, preset) {
     sunDirection(D.sunElevation, D.sunAzimuth, tmpA)
     sunDirection(N.sunElevation, N.sunAzimuth, tmpB)
     dir.lerpVectors(tmpA, tmpB, t).normalize()
+    applyAbyss()
     skyMaterial.uniforms.sunDir.value.copy(dir)
     const lampLevel = lerp(D.lampIntensity, N.lampIntensity, t)
     for (const lamp of lamps) {
       lamp.light.intensity = lampLevel
       lamp.bulb.emissiveIntensity = 0.3 + (lampLevel / N.lampIntensity) * 3
     }
+  }
+
+  function applyAbyss() {
+    scene.fog.color.lerp(abyssColor, Math.min(1, abyss * 4)) // darkens before it closes in, or the shaft fills with sky blue
+    scene.fog.near = lerp(FOG.near, FOG.abyssNear, abyss)
+    scene.fog.far = lerp(FOG.far, FOG.abyssFar, abyss)
+    // In the shaft the light falls from the opening: shadows land right below things.
+    hemi.intensity = lerp(D.hemiIntensity, N.hemiIntensity, night) * (1 + abyss * 0.4) // walls get little of it
+    aim.copy(dir).lerp(SHAFT_LIGHT, abyss * 0.8).normalize()
   }
 
   apply()
@@ -182,6 +198,7 @@ export function createLighting(scene, renderer, preset) {
     sun,
     addLamp,
     isNight: () => target === 1,
+    nightAmount: () => night,
     // A world's sky { day, night } (WORLDS): swapped at once, keeping day or night as it is.
     setMoods(sky) {
       if (sky.day === D && sky.night === N) return
@@ -189,6 +206,14 @@ export function createLighting(scene, renderer, preset) {
       N = sky.night
       apply()
       bakeEnvironment(night)
+    },
+    // amount 0..1, colour = what the depths fade to.
+    setAbyss(amount, color) {
+      if (amount === 0 && abyss === 0) return
+      abyss = amount
+      abyssColor.set(color)
+      mix('horizon', scene.fog.color)
+      applyAbyss()
     },
     toggleDayNight() {
       target = target === 1 ? 0 : 1
@@ -211,7 +236,7 @@ export function createLighting(scene, renderer, preset) {
       }
       sky.position.set(focus.x, 0, focus.z)
       stars.position.copy(sky.position)
-      sun.position.set(focus.x + dir.x * 90, focus.y + dir.y * 90, focus.z + dir.z * 90)
+      sun.position.set(focus.x + aim.x * 90, focus.y + aim.y * 90, focus.z + aim.z * 90)
       sun.target.position.set(focus.x, focus.y, focus.z)
       sun.target.updateMatrixWorld()
     },

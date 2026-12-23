@@ -6,7 +6,7 @@
 //   buttons     - jump, sprint (toggle), camera mode, plus day-night/respawn
 import './touch.css'
 import { COARSE_POINTER, TOUCH } from './config.js'
-import { inputState, requestLock, setTouchMove, setTouchSprint } from './input.js'
+import { inputState, requestLock, setTouchFall, setTouchMove, setTouchSprint } from './input.js'
 
 const ICONS = {
   day: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>',
@@ -21,14 +21,19 @@ function el(tag, className, html = '') {
 }
 
 // A pointerdown that fires `fn` (no click delay, no focus, no emulated mouse).
-function button(className, html, fn) {
+// `hold(on)`, if given, follows the finger: down = true, lifted = false.
+function button(className, html, fn, hold) {
   const b = el('button', `touch-btn ${className}`, html)
   b.type = 'button'
   b.addEventListener('pointerdown', (e) => {
     e.preventDefault()
     e.stopPropagation()
     fn(b)
+    if (!hold) return
+    capture(b, e.pointerId)
+    hold(true)
   })
+  if (hold) for (const end of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(end, () => hold(false))
   return b
 }
 
@@ -142,6 +147,9 @@ function installLook(zone) {
   zone.addEventListener('pointercancel', lift)
 }
 
+// The Hole sets this class while the player is in the air (hole/dive.ts).
+const falling = () => document.body.classList.contains('falling-down')
+
 // actions: { mode, day, respawn } callbacks (the menu is Boxity's toolbar).
 export function installTouch(actions) {
   const root = el('div', 'touch-root')
@@ -160,14 +168,15 @@ export function installTouch(actions) {
   const cluster = el('div', 'touch-cluster')
   cluster.append(
     button('mode', 'CAM', actions.mode),
-    button('sprint', 'RUN', (b) => {
+    button('sprint', '<span class="walking">RUN</span><span class="falling">DIVE</span>', (b) => {
+      if (falling()) return
       sprinting = !sprinting
       b.classList.toggle('on', sprinting)
       setTouchSprint(sprinting)
-    }),
-    button('jump', 'JUMP', () => {
+    }, (on) => setTouchFall('dive', on && falling())),
+    button('jump', '<span class="walking">JUMP</span><span class="falling">BRAKE</span>', () => {
       inputState.jump = true
-    }),
+    }, (on) => setTouchFall('brake', on)),
   )
 
   root.append(left, right, top, cluster)

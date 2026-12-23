@@ -1,0 +1,1013 @@
+/* The dive's screen (hud.ts), inside .hud from the Hub. Hub parts step aside. */
+.in-dive .hotbar,
+.in-dive .held-name,
+.in-dive .goal,
+.in-dive .interact,
+.in-dive .depth-top,
+.fall-depth,
+.fall-bar,
+.fall-end {
+  display: none;
+}
+.in-dive .fall-depth,
+.in-dive .fall-bar {
+  display: block;
+}
+.in-dive .fall-end {
+  display: grid;
+}
+.fall-depth,
+.fall-bar,
+.fall-combo,
+.fall-threat,
+.fall-hint,
+.fall-way,
+.fall-big,
+.fall-card,
+.fall-end,
+.results {
+  position: absolute;
+  font: 400 20px 'Lilita One', 'Fredoka', sans-serif;
+  text-shadow: var(--outline);
+  white-space: nowrap;
+}
+.fall-depth {
+  left: 50%;
+  top: max(calc(env(safe-area-inset-top, 0px) + clamp(6px, 1.6vmin, 18px)), calc(var(--taken-mid, 0px) + 6px));
+  transform: translateX(-50%);
+  text-align: center;
+  line-height: 1;
+}
+.fall-depth b {
+  display: block;
+  font-weight: 400;
+  font-size: clamp(54px, 12.6vmin, 124px);
+  color: #fff1c9;
+  letter-spacing: -0.01em;
+  -webkit-text-stroke: clamp(8px, 1.7vmin, 17px) #1d1512;
+  paint-order: stroke fill;
+  text-shadow: 0 0.05em 0 #1d1512;
+  font-variant-numeric: tabular-nums;
+}
+.fall-depth i {
+  display: block;
+  margin-top: 0.35em;
+  font: 600 clamp(19px, 3.7vmin, 36px) 'Fredoka', sans-serif;
+}
+.fall-depth p {
+  height: 1.3em;
+  margin: 1em 0 0;
+  font: 600 clamp(17px, 3.2vmin, 32px) 'Fredoka', sans-serif;
+}
+.fall-depth p.show {
+  animation: fall-news 0.45s cubic-bezier(0.3, 1.7, 0.5, 1);
+}
+
+/* Depth bar */
+.fall-bar {
+  right: calc(env(safe-area-inset-right, 0px) + clamp(64px, 5vw, 96px));
+  top: 16%;
+  width: clamp(24px, 4.4vmin, 44px);
+  height: 53%;
+}
+.fall-bar .segments {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  height: 100%;
+  box-sizing: border-box;
+  border: 3px solid #1d1512;
+  border-radius: 10px;
+  outline: 3px solid rgba(140, 126, 110, 0.75);
+  outline-offset: -6px;
+  background: #4a4038;
+  overflow: hidden;
+  padding: 4px;
+}
+.fall-bar s {
+  position: static;
+  flex: 1;
+  text-decoration: none;
+}
+.fall-bar s.beyond {
+  background: repeating-linear-gradient(45deg, #3b332e 0 6px, #51473f 6px 12px);
+}
+.fall-bar s span {
+  position: absolute;
+  right: calc(100% + 14px);
+  margin-top: 4px;
+  font: 600 clamp(13px, 2vmin, 19px) 'Fredoka', sans-serif;
+  opacity: 0;
+  transition: opacity 0.6s;
+}
+.fall-bar.names s:not(:first-child) span {
+  opacity: 1;
+}
+.fall-bar .tag,
+.fall-bar .best {
+  position: absolute;
+  top: 0;
+}
+.fall-bar .tag {
+  left: -4px;
+  right: -4px;
+  height: clamp(24px, 4.2vmin, 40px);
+  margin-top: calc(clamp(24px, 4.2vmin, 40px) / -2);
+  border: 3px solid #1d1512;
+  border-radius: 9px;
+  background: #d8a94e;
+}
+.fall-bar .tag b {
+  position: absolute;
+  right: calc(100% + 12px);
+  top: 50%;
+  transform: translateY(-50%);
+  min-width: 3.4em;
+  padding: 0.22em 0.4em;
+  border: 3px solid #1d1512;
+  border-radius: 10px;
+  background: #6d6055;
+  color: #fff1c9;
+  font-weight: 400;
+  font-size: clamp(17px, 3vmin, 30px);
+  text-align: center;
+}
+.fall-bar .best {
+  left: calc(100% + 4px);
+  transform: translateY(-50%);
+  color: #a6f07c;
+  font: 600 clamp(12px, 1.8vmin, 18px) 'Fredoka', sans-serif;
+}
+.fall-bar .best::before {
+  content: '';
+  display: inline-block;
+  width: 11px;
+  height: 6px;
+  margin-right: 7px;
+  border-radius: 3px;
+  background: #a6f07c;
+  vertical-align: middle;
+}
+
+/* Combo */
+.fall-combo {
+  --heat: 0;
+  left: max(calc(env(safe-area-inset-left, 0px) + clamp(16px, 5vw, 110px)), calc(var(--taken-side, 0px) + 10px));
+  top: 38%;
+  opacity: 0;
+  text-align: center;
+  transition: opacity 0.2s;
+}
+.fall-combo.on {
+  opacity: 1;
+}
+.fall-combo b {
+  display: block;
+  font-weight: 400;
+  font-size: calc(clamp(40px, 8.6vmin, 84px) * (1 + var(--heat) * 0.35));
+  line-height: 1;
+  color: hsl(calc(50 - var(--heat) * 38) 100% 62%);
+}
+.fall-combo span {
+  font-size: clamp(16px, 2.8vmin, 27px);
+}
+.fall-combo i {
+  display: block;
+  height: 9px;
+  margin-top: 5px;
+  border: 2px solid #1d1512;
+  border-radius: 6px;
+  background: rgba(30, 22, 18, 0.7);
+  overflow: hidden;
+}
+.fall-combo u {
+  display: block;
+  height: 100%;
+  background: #ffd84a;
+  transform-origin: left;
+}
+.fall-combo.bump b {
+  animation: hud-bump 0.25s;
+}
+
+/* Health bar extras: what the next landing may cost, and healing */
+.health u {
+  position: absolute;
+  inset: 0;
+  background: rgba(70, 8, 18, 0.62);
+  transform-origin: left;
+}
+.hud:not(.in-dive) .health u {
+  display: none;
+}
+.regen {
+  position: absolute;
+  left: calc(50% - min(74vw, 460px) / 2 - 12px);
+  bottom: calc(var(--bar-bottom) - var(--health) - 12px);
+  transform: translateX(-100%);
+  height: var(--health);
+  display: none;
+  align-items: center;
+  color: #d7c8b8;
+  font: 600 clamp(15px, 2.4vmin, 24px) 'Fredoka', sans-serif;
+  text-shadow: var(--outline);
+}
+.standing .regen.on {
+  display: flex;
+}
+.fall-threat {
+  left: 50%;
+  bottom: calc(var(--bar-low) + var(--health) + 8px);
+  transform: translateX(-50%);
+  font-size: clamp(20px, 3.5vmin, 34px);
+  color: #46f07a;
+}
+.fall-threat.smash {
+  color: #ffb52e;
+}
+.fall-threat.bounce,
+.fall-threat.soft {
+  color: #a9f24a;
+}
+
+.fall-end {
+  right: 18.5%;
+  bottom: var(--bar-low);
+  justify-items: center;
+  align-content: center;
+  min-width: clamp(150px, 24.5vmin, 242px);
+  min-height: clamp(60px, 10.6vmin, 106px);
+  padding: 6px 18px;
+  border: 3px solid #2f8a45;
+  outline: 3px solid #1d1512;
+  border-radius: 12px;
+  background: linear-gradient(#b8f5bd, #5fd67c);
+  color: #fff;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.fall-end b {
+  font-weight: 400;
+  font-size: clamp(24px, 4.7vmin, 46px);
+  line-height: 1;
+}
+.fall-end span {
+  font: 600 clamp(15px, 2.6vmin, 25px) 'Fredoka', sans-serif;
+  color: #c9ff7a;
+}
+.fall-end kbd {
+  position: absolute;
+  right: -12px;
+  top: -14px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: #fff;
+  color: #231b18;
+  font: 400 19px 'Lilita One', sans-serif;
+  text-shadow: none;
+  box-shadow: inset 0 -3px 0 #c9c2bd;
+}
+.fall-end.off {
+  border-color: #7d756f;
+  background: linear-gradient(#8f8781, #6d6660);
+  cursor: default;
+}
+.fall-end.off b,
+.fall-end.off span {
+  color: #d9d2cc;
+}
+.fall-end.off kbd,
+.touch-ui .fall-end kbd {
+  display: none;
+}
+.fall-end:not(.off).bump {
+  animation: hud-bump 0.2s;
+}
+.in-dive .cash::after {
+  content: attr(data-loot);
+  margin-left: 0.5em;
+  color: #ffe45a;
+  font-size: 0.62em;
+}
+
+.fall-hint {
+  left: 50%;
+  top: 66%;
+  transform: translateX(-50%);
+  max-width: 92vw;
+  white-space: normal;
+  text-align: center;
+  width: max-content;
+  font: 600 clamp(20px, 4vmin, 40px) 'Fredoka', sans-serif;
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+.fall-hint.on {
+  opacity: 1;
+}
+.fall-way {
+  left: 0;
+  top: 0;
+  opacity: 0;
+  font-size: clamp(22px, 4vmin, 40px);
+}
+.fall-way.on {
+  opacity: 1;
+}
+.fall-way i {
+  display: block;
+  width: 0;
+  margin: 10px auto 0;
+  border: 13px solid transparent;
+  border-top: 20px solid #8dff5a;
+  border-bottom: 0;
+  filter: drop-shadow(0 0 2px #1d1512) drop-shadow(0 2px 0 #1d1512);
+  animation: way-bob 0.5s infinite alternate ease-in-out;
+}
+.fall-big {
+  left: 50%;
+  top: 33%;
+  transform: translateX(-50%);
+  color: #ffe14a;
+  font-size: clamp(44px, 11vmin, 108px);
+  max-width: 96vw;
+  opacity: 0;
+}
+.fall-big.show {
+  animation: hud-card 1.5s;
+}
+.pop.ouch {
+  color: #ff9a94;
+  font-size: clamp(50px, 11vmin, 108px);
+}
+.pop.close {
+  color: #8fe9ff;
+  font-size: clamp(20px, 3.8vmin, 38px);
+}
+.fall-hurt {
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 18vmin 4vmin rgba(255, 30, 40, 0.75);
+  opacity: 0;
+}
+.fall-hurt.show {
+  animation: fall-hurt 0.5s;
+}
+.fall-black {
+  position: absolute;
+  inset: 0;
+  background: #0b0605;
+  opacity: 0;
+  transition: opacity 0.28s;
+}
+.fall-black.on {
+  opacity: 1;
+}
+
+.fall-card {
+  left: 50%;
+  bottom: 25%;
+  display: grid;
+  gap: 3px;
+  justify-items: center;
+  max-width: min(88vw, 560px);
+  padding: 12px 26px 14px;
+  box-sizing: border-box;
+  border: 3px solid #1d1512;
+  border-radius: 16px;
+  outline: 3px solid #ffd84a;
+  outline-offset: -8px;
+  background: rgba(64, 40, 26, 0.94);
+  text-align: center;
+  transform: translateX(-50%);
+  opacity: 0;
+}
+.fall-card.show {
+  animation: fall-card 4.4s;
+}
+.fall-card em {
+  color: #ffd84a;
+  font: 600 14px 'Fredoka', sans-serif;
+  letter-spacing: 0.12em;
+}
+.fall-card b {
+  font-weight: 400;
+  font-size: clamp(22px, 3.6vmin, 34px);
+}
+.fall-card span {
+  font: 500 clamp(15px, 2.1vmin, 20px) 'Fredoka', sans-serif;
+  text-shadow: none;
+  color: #f0dcc4;
+  white-space: normal;
+}
+
+/* Results */
+.results {
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  padding: 56px 12px 12px;
+  background: radial-gradient(rgba(20, 12, 8, 0.35), rgba(20, 12, 8, 0.72));
+  pointer-events: auto;
+}
+.results[hidden] {
+  display: none;
+}
+.results .sheet {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 9px;
+  grid-template-columns: minmax(0, 1fr);
+  width: min(94vw, 480px);
+  box-sizing: border-box;
+  padding: 20px 26px 20px;
+  border: 4px solid #1d1512;
+  border-radius: 24px;
+  outline: 4px solid #a9713f;
+  outline-offset: -10px;
+  background: linear-gradient(#7b4a2b, #59331f);
+  animation: sheet-in 0.4s cubic-bezier(0.25, 1.5, 0.5, 1);
+}
+.results h2 {
+  margin: 4px 0 0;
+  font-weight: 400;
+  font-size: 30px;
+  line-height: 1;
+  color: #a6f07c;
+}
+.results .out h2 {
+  color: #ff9a8a;
+}
+.results .cleared h2 {
+  color: #ffe14a;
+}
+.results .big {
+  font-size: 84px;
+  line-height: 0.95;
+  color: #fff1c9;
+  font-variant-numeric: tabular-nums;
+}
+.results .new-best {
+  position: absolute;
+  right: 18px;
+  top: 76px;
+  padding: 5px 12px;
+  border: 3px solid #1d1512;
+  border-radius: 10px;
+  background: #ffcf2e;
+  color: #fff;
+  font-style: normal;
+  font-size: 19px;
+  transform: rotate(9deg);
+  animation: best-in 0.5s 0.75s backwards cubic-bezier(0.3, 1.9, 0.5, 1);
+}
+.results ul {
+  width: 100%;
+  margin: 2px 0;
+  padding: 0;
+  list-style: none;
+  border-radius: 12px;
+  background: rgba(35, 19, 12, 0.5);
+  overflow: hidden;
+}
+.results li {
+  display: flex;
+  justify-content: space-between;
+  padding: 5px 16px;
+  font: 600 18px 'Fredoka', sans-serif;
+  text-shadow: none;
+}
+.results li:nth-child(even) {
+  background: rgba(255, 255, 255, 0.05);
+}
+.results li b {
+  font: 400 21px 'Lilita One', sans-serif;
+  color: #ffe9b0;
+}
+.results li:first-child b {
+  font-size: 27px;
+  line-height: 0.9;
+  color: #7cf25c;
+}
+.results .bounty,
+.results .grit,
+.results .to-next {
+  font: 600 16px 'Fredoka', sans-serif;
+  text-shadow: none;
+  color: #dcc5ae;
+}
+.results .bounty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.results .bounty i {
+  width: 18px;
+  height: 18px;
+  border: 2px solid #c9ab8e;
+  border-radius: 6px;
+}
+.results .bounty.done {
+  color: #ffd84a;
+}
+.results .bounty.done i {
+  border-color: #ffd84a;
+  background: linear-gradient(45deg, transparent 42%, #ffd84a 42% 58%, transparent 58%);
+}
+.results .found {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 5px 7px;
+  font: 600 14px 'Fredoka', sans-serif;
+  text-shadow: none;
+}
+.results .found span {
+  color: #ffd84a;
+}
+.results .found b {
+  padding: 2px 10px;
+  border-radius: 12px;
+  background: rgba(255, 216, 74, 0.2);
+  color: #ffe9a8;
+  font-weight: 600;
+}
+.results .to-next {
+  font-size: 18px;
+  color: #ffe9b0;
+}
+.results .close {
+  position: absolute;
+  right: 16px;
+  top: 16px;
+  width: 48px;
+  height: 48px;
+  border: 3px solid #1d1512;
+  border-radius: 12px;
+  background: #ff5b50;
+  color: #fff;
+  font: 600 22px 'Fredoka', sans-serif;
+  cursor: pointer;
+}
+.results .close:active {
+  transform: scale(0.94);
+}
+.motion {
+  right: calc(env(safe-area-inset-right, 0px) + clamp(12px, 3vmin, 24px) + 54px) !important;
+}
+.touch-ui .motion {
+  right: calc(env(safe-area-inset-right, 0px) + clamp(12px, 3vmin, 24px) + 162px) !important;
+}
+.touch-ui .in-dive .mute {
+  right: calc(env(safe-area-inset-right, 0px) + clamp(12px, 3vmin, 24px));
+}
+.touch-ui .in-dive .motion {
+  right: calc(env(safe-area-inset-right, 0px) + clamp(12px, 3vmin, 24px) + 54px) !important;
+}
+
+@keyframes fall-news {
+  0% { transform: scale(0.4); opacity: 0; }
+}
+@keyframes fall-hurt {
+  0% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes way-bob {
+  to { transform: translateY(9px); }
+}
+@keyframes fall-card {
+  0% { opacity: 0; transform: translateX(-50%) translateY(40px) scale(0.8); }
+  8%, 88% { opacity: 1; transform: translateX(-50%); }
+  100% { opacity: 0; transform: translateX(-50%) translateY(-20px); }
+}
+@keyframes sheet-in {
+  0% { transform: scale(0.7) translateY(40px); opacity: 0; }
+}
+@keyframes best-in {
+  0% { transform: rotate(-20deg) scale(0); }
+}
+
+/* --- Touch: thumbs hold both bottom corners ---------------------------------- */
+.touch-ui .fall-end {
+  right: auto;
+  left: 50%;
+  bottom: calc(var(--bar-low) + var(--health) + 14px);
+  transform: translateX(-50%);
+  min-width: 150px;
+  min-height: 58px;
+}
+.touch-ui .fall-end.off {
+  display: none;
+}
+.touch-ui .fall-end:not(.off).bump {
+  animation: none;
+}
+@media (orientation: portrait) {
+  .touch-ui .fall-depth {
+    top: max(calc(env(safe-area-inset-top, 0px) + 58px), calc(var(--taken-mid, 0px) + 6px));
+  }
+  .touch-ui .fall-depth p {
+    margin-top: 0.5em;
+  }
+  .touch-ui .fall-bar {
+    top: max(26%, calc(var(--taken-mid, 0px) + 138px));
+    right: 46px;
+    height: 31%;
+  }
+  .touch-ui .fall-combo {
+    top: max(30%, calc(var(--taken-mid, 0px) + 138px));
+    left: 14px;
+  }
+  .touch-ui .fall-threat,
+  .touch-ui .fall-end {
+    bottom: calc(var(--bar-bottom) + 10px);
+  }
+  .touch-ui .in-dive .cash {
+    top: calc(env(safe-area-inset-top, 0px) + 112px);
+  }
+}
+@media (max-width: 480px) {
+  .fall-big {
+    font-size: 40px;
+    white-space: normal;
+    text-align: center;
+    width: 94vw;
+    line-height: 1;
+  }
+}
+/* Low screens: the sheet goes wide instead of tall. */
+@media (max-height: 560px) {
+  .results {
+    padding: 8px;
+  }
+  .results .sheet {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    gap: 4px 22px;
+    width: min(96vw, 720px);
+    padding: 16px 26px;
+  }
+  .results h2 {
+    font-size: 25px;
+  }
+  .results .big {
+    grid-column: 1;
+    font-size: 66px;
+  }
+  .results ul {
+    grid-column: 2;
+    margin-top: 34px;
+    grid-row: 1 / span 4;
+    align-self: center;
+  }
+  .results .new-best {
+    right: auto;
+    left: 22px;
+    top: 100px;
+  }
+  .results .bounty,
+  .results .grit,
+  .results .to-next,
+  .results .found {
+    grid-column: 1;
+    font-size: 14px;
+  }
+  .results .found {
+    grid-column: 1 / -1;
+  }
+  .fall-bar {
+    top: 17%;
+    height: 44%;
+  }
+  .fall-depth b {
+    font-size: 52px;
+  }
+  .fall-depth i {
+    margin-top: 0.15em;
+  }
+  .fall-depth p {
+    margin-top: 0.3em;
+  }
+}
+
+/* --- The egg you carry --------------------------------------------------------- */
+.fall-egg,
+.fall-egg-name {
+  position: absolute;
+  text-shadow: var(--outline);
+}
+.fall-egg {
+  left: 50%;
+  bottom: calc(var(--bar-low) + var(--health) + 10px);
+  display: none;
+  place-items: center;
+  width: clamp(62px, 11.6vmin, 116px);
+  height: clamp(62px, 11.6vmin, 116px);
+  margin-left: calc(clamp(62px, 11.6vmin, 116px) / -2);
+  box-sizing: border-box;
+  border: 3px solid rgba(48, 34, 26, 0.8);
+  border-radius: 11px;
+  background: rgba(150, 128, 108, 0.5);
+}
+.in-dive .fall-egg {
+  display: grid;
+}
+.fall-egg b {
+  position: absolute;
+  left: 8px;
+  top: 4px;
+  font: 400 clamp(12px, 1.8vmin, 18px) 'Lilita One', sans-serif;
+}
+.fall-egg span {
+  font: 600 clamp(11px, 1.7vmin, 17px)/1 'Fredoka', sans-serif;
+  color: rgba(50, 38, 30, 0.75);
+  text-shadow: none;
+}
+.fall-egg.full {
+  border-color: #ffb04a;
+}
+.fall-egg.full img {
+  width: 62%;
+  margin-top: -14%;
+}
+.fall-egg.full span {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 5px;
+  color: #fff;
+  text-align: center;
+  text-shadow: 0 0 3px #000, 0 1px 2px #000;
+}
+.fall-egg.bump {
+  animation: hud-bump 0.4s;
+}
+.fall-egg-name {
+  left: 0;
+  top: 0;
+  opacity: 0;
+  font: 600 clamp(15px, 2.6vmin, 26px) 'Fredoka', sans-serif;
+  color: #ffe9cf;
+  white-space: nowrap;
+}
+.fall-egg-name.on {
+  opacity: 1;
+}
+.in-dive .fall-threat {
+  bottom: calc(var(--bar-low) + var(--health) + 16px + clamp(62px, 11.6vmin, 116px));
+}
+.results .egg {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 600 17px 'Fredoka', sans-serif;
+  text-shadow: none;
+  color: #ffd08a;
+}
+.results .egg span {
+  white-space: normal;
+}
+.results .egg img {
+  width: 38px;
+}
+.results .egg.lost {
+  color: #ff9a8a;
+}
+@media (min-width: 1000px) and (min-height: 860px) {
+  .results .sheet,
+  .menu .sheet {
+    zoom: 1.3;
+  }
+}
+.fall-breath {
+  position: absolute;
+  left: 50%;
+  top: 57%;
+  width: 130px;
+  height: 16px;
+  margin-left: -65px;
+  box-sizing: border-box;
+  border: 3px solid #1d1512;
+  border-radius: 8px;
+  background: rgba(30, 22, 18, 0.7);
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.in-dive .fall-breath.on {
+  opacity: 1;
+}
+.fall-breath i {
+  position: absolute;
+  inset: 0;
+  background: #8fe9ff;
+  transform-origin: left;
+}
+.fall-breath span {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  font: 600 10px 'Fredoka', sans-serif;
+  text-shadow: 0 0 3px #000, 0 0 2px #000;
+}
+/* Phones: hint above END RUN, landing forecast above the health bar. */
+.touch-ui .in-dive .fall-hint {
+  top: auto;
+  bottom: calc(var(--bar-low) + var(--health) + 86px);
+  font-size: 19px;
+}
+@media (orientation: portrait) {
+  .touch-ui .in-dive .fall-hint {
+    bottom: calc(var(--bar-bottom) + 84px);
+  }
+  .touch-ui .in-dive .fall-threat {
+    bottom: calc(var(--bar-bottom) + 10px);
+  }
+  .touch-ui .fall-bar {
+    right: 62px;
+  }
+  /* Corner buttons two by two, beside Boxity's chat. */
+  .touch-ui .motion {
+    right: calc(env(safe-area-inset-right, 0px) + 66px) !important;
+  }
+  .touch-ui .mute:not(.motion) {
+    right: calc(env(safe-area-inset-right, 0px) + 12px);
+  }
+}
+/* Landscape phones: everything beside the middle, clear of both thumbs and Boxity's chat. */
+@media (orientation: landscape) and (max-height: 480px) {
+  .touch-ui .fall-combo {
+    left: 61%;
+    top: 40%;
+  }
+  .touch-ui .fall-bar {
+    right: calc(env(safe-area-inset-right, 0px) + 158px);
+  }
+  .touch-ui .fall-end {
+    left: calc(50% + 42px);
+    bottom: calc(var(--bar-low) + var(--health) + 10px);
+    transform: none;
+  }
+  .touch-ui .in-dive .fall-hint {
+    bottom: calc(var(--bar-low) + var(--health) + 78px);
+  }
+}
+
+/* --- Heat, tools, bosses, other divers --------------------------------------------- */
+.fall-meter {
+  top: 60.5%;
+}
+.fall-meter.full {
+  animation: hud-alarm 0.3s infinite alternate;
+}
+.fall-tool {
+  position: absolute;
+  right: calc(18.5% + clamp(170px, 28vmin, 280px));
+  bottom: var(--bar-low);
+  display: none;
+  place-items: center;
+  width: clamp(60px, 10.6vmin, 106px);
+  height: clamp(60px, 10.6vmin, 106px);
+  padding: 0;
+  border: 3px solid #1d1512;
+  border-radius: 16px;
+  background: linear-gradient(#ffd86a, #f0962e);
+  overflow: hidden;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.in-dive .fall-tool.on {
+  display: grid;
+}
+.fall-tool svg {
+  width: 62%;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 2px 0 #1d1512);
+}
+.fall-tool i {
+  position: absolute;
+  inset: 0;
+  background: rgba(20, 14, 12, 0.66);
+  transform: scaleY(0);
+  transform-origin: bottom;
+}
+.fall-tool kbd {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: #fff;
+  color: #231b18;
+  font: 400 15px 'Lilita One', sans-serif;
+}
+.touch-ui .fall-tool kbd {
+  display: none;
+}
+.fall-boss {
+  position: absolute;
+  left: 50%;
+  top: 30%;
+  display: none;
+  transform: translateX(-50%);
+  text-align: center;
+  font: 400 clamp(20px, 3.6vmin, 36px) 'Lilita One', sans-serif;
+  color: #ffb0a0;
+  text-shadow: var(--outline);
+  white-space: nowrap;
+}
+.in-dive .fall-boss.on {
+  display: block;
+}
+.fall-boss b {
+  font-weight: 400;
+}
+.fall-boss p {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin: 6px 0 0;
+}
+.fall-boss i {
+  width: clamp(38px, 7vmin, 70px);
+  height: clamp(12px, 2vmin, 18px);
+  border: 3px solid #1d1512;
+  border-radius: 8px;
+  background: linear-gradient(#ff8f86, #e02a26);
+}
+.fall-boss i.gone {
+  background: rgba(30, 22, 18, 0.7);
+}
+.fall-boss.bump p {
+  animation: hud-bump 0.4s;
+}
+.fall-head {
+  position: absolute;
+  left: 50%;
+  display: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin: -13px 0 0 -13px;
+  box-sizing: border-box;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: #6a8ad8 center / cover;
+  color: #fff;
+  font: 400 13px 'Lilita One', sans-serif;
+  text-shadow: none;
+}
+.fall-head.on {
+  display: grid;
+}
+/* A thumb's reach above DIVE and BRAKE */
+@media (orientation: portrait) {
+  .touch-ui .fall-tool {
+    right: 14px;
+    bottom: calc(var(--bar-bottom) + 14px);
+    width: 62px;
+    height: 62px;
+  }
+  .touch-ui .fall-meter {
+    top: auto;
+    bottom: calc(var(--bar-bottom) + 50px);
+  }
+  .touch-ui .in-dive .fall-end {
+    bottom: calc(var(--bar-bottom) + 14px);
+  }
+}
+@media (orientation: landscape) and (max-height: 480px) {
+  .touch-ui .fall-tool {
+    right: calc(env(safe-area-inset-right, 0px) + 24px);
+    bottom: 122px;
+    width: 58px;
+    height: 58px;
+  }
+}
+@media (orientation: portrait) {
+  .touch-ui .standing .fall-meter {
+    bottom: calc(var(--bar-bottom) + 86px);
+  }
+  .touch-ui .regen {
+    left: 16px;
+    bottom: calc(var(--bar-bottom) + 6px);
+    transform: none;
+  }
+}
+@media (orientation: landscape) and (max-height: 480px) {
+  .touch-ui .fall-tool {
+    right: calc(env(safe-area-inset-right, 0px) + 92px);
+    bottom: 104px;
+  }
+}

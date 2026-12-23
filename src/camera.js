@@ -20,6 +20,13 @@ export function setCameraSensitivity(value) {
 }
 export const getCameraSensitivity = () => sensitivity
 
+// Set by the Hub: how much the camera is in a dive or a lift, 0..1 each (eased here).
+// rush = falling speed for the FOV; calm = reduced motion: no FOV changes at all.
+export const cameraMood = { dive: 0, train: 0, rush: 0, calm: false }
+let dive = 0
+let fallRush = 0
+let train = 0
+
 const followed = { x: 0, y: 0, z: 0 } // smoothed feet position
 const lastPlayerPos = { x: 0, y: 0, z: 0 }
 const look = { x: 0, y: 0, z: 0 }
@@ -108,7 +115,10 @@ export function update(camera, dt) {
   const speed = Math.hypot(player.velocity.x, player.velocity.z)
   const targetRush = clamp((speed - PHYSICS.walkSpeed) / (PHYSICS.sprintSpeed - PHYSICS.walkSpeed), 0, 1)
   rush += (targetRush - rush) * (1 - Math.exp(-CAMERA.speedEase * dt))
-  const fov = CAMERA.fov + CAMERA.speedFov * rush
+  dive += (cameraMood.dive - dive) * (1 - Math.exp(-CAMERA.speedEase * dt))
+  train += (cameraMood.train - train) * (1 - Math.exp(-CAMERA.speedEase * dt))
+  fallRush += (cameraMood.rush - fallRush) * (1 - Math.exp(-CAMERA.speedEase * 1.6 * dt))
+  const fov = CAMERA.fov + (cameraMood.calm ? 0 : CAMERA.speedFov * rush * (1 - dive) + CAMERA.diveFov * fallRush)
   if (Math.abs(camera.fov - fov) > 0.01) {
     camera.fov = fov
     camera.updateProjectionMatrix()
@@ -123,15 +133,16 @@ export function update(camera, dt) {
   }
 
   zoomEased += (zoomTarget - zoomEased) * (1 - Math.exp(-CAMERA.zoomEase * dt))
-  const distance = Math.max(1, zoomEased)
+  const distance = Math.max(1, zoomEased * (1 + (CAMERA.trainDistance - 1) * train))
 
   look.x = followed.x
   look.y = followed.y + player.dims.height * CAMERA.targetHeight
   look.z = followed.z
 
-  const cp = Math.cos(state.pitch)
+  const pitch = state.pitch + Math.max(0, CAMERA.divePitch - state.pitch) * dive
+  const cp = Math.cos(pitch)
   const px = look.x + Math.sin(state.yaw) * cp * distance
-  const py = look.y + Math.sin(state.pitch) * distance
+  const py = look.y + Math.sin(pitch) * distance
   const pz = look.z + Math.cos(state.yaw) * cp * distance
 
   // Never inside a solid: pull in to the first static collider between the

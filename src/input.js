@@ -10,6 +10,8 @@ export const inputState = {
   zoom: 0, // wheel notches since the camera last read them (+ = away)
   sprint: false,
   jump: false, // edge: cleared by player.js
+  dive: false, // held: fall faster / slower in the Hole
+  brake: false,
 }
 
 // One wheel notch per WheelEvent.deltaMode (pixels, lines, pages), so a trackpad
@@ -20,7 +22,7 @@ const held = new Set()
 const keyActions = new Map() // code -> fn, for one-shot keys (mode toggle, day/night...)
 let orbiting = false // right-drag fallback where pointer lock is refused
 let canvas = null
-const touch = { x: 0, z: 0, sprint: false }
+const touch = { x: 0, z: 0, sprint: false, dive: false, brake: false }
 
 export const isLocked = () => !!canvas && document.pointerLockElement === canvas
 // Pointer lock can reject (sandboxed frame, post-Escape cooldown); that is not a fault.
@@ -44,7 +46,10 @@ function recomputeMove() {
   if (held.has('KeyA') || held.has('ArrowLeft')) x -= 1
   inputState.move.x = Math.max(-1, Math.min(1, x + touch.x))
   inputState.move.z = Math.max(-1, Math.min(1, z + touch.z))
-  inputState.sprint = held.has('ShiftLeft') || held.has('ShiftRight') || touch.sprint
+  const shift = held.has('ShiftLeft') || held.has('ShiftRight')
+  inputState.sprint = shift || touch.sprint
+  inputState.dive = shift || touch.dive
+  inputState.brake = held.has('Space') || touch.brake
 }
 
 // Joystick vector, each axis -1..1 (analog: a half tilt walks at half speed).
@@ -56,6 +61,12 @@ export function setTouchMove(x, z) {
 
 export function setTouchSprint(on) {
   touch.sprint = on
+  recomputeMove()
+}
+
+// The two right-hand buttons while falling, held down.
+export function setTouchFall(which, on) {
+  touch[which] = on
   recomputeMove()
 }
 

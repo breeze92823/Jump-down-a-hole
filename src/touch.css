@@ -107,7 +107,7 @@
 
 .touch-top {
   position: absolute;
-  top: calc(var(--safe-t) + var(--pad));
+  top: max(calc(var(--safe-t) + var(--pad)), calc(var(--taken-right, 0px) + 6px));
   right: calc(var(--safe-r) + var(--pad));
   display: flex;
   gap: 10px;
@@ -148,4 +148,31 @@
   right: calc((var(--jump) - var(--side)) / 2);
   width: var(--side);
   height: var(--side);
+}
+
+/* Falling down the Hole: RUN and JUMP turn into DIVE and BRAKE. */
+.touch-btn .falling,
+.falling-down .touch-btn .walking {
+  display: none;
+}
+.falling-down .touch-btn .falling {
+  display: block;
+}
+.falling-down .touch-btn.mode {
+  display: none;
+}
+.falling-down .touch-btn.sprint {
+  width: calc(var(--side) * 1.15);
+  height: calc(var(--side) * 1.15);
+  background: rgba(220, 80, 40, 0.6);
+}
+.in-hole .touch-top {
+  display: none;
+}
+
+/* Second row under the HUD's two corner buttons (see src/hole/hud.css). */
+@media (orientation: portrait) {
+  .touch-top {
+    top: calc(max(calc(var(--safe-t) + var(--pad)), calc(var(--taken-right, 0px) + 6px)) + 54px);
+  }
 }

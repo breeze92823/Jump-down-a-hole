@@ -8,6 +8,11 @@ import { Quaternion, Vector3 } from 'three'
 import { PHYSICS } from './config.js'
 
 export { RAPIER }
+// Collision groups (membership << 16 | filter). Debris (eggs, shell pieces) lands
+// on static ground but never touches the player.
+export const PLAYER_GROUPS = 0x0002ffff
+export const DEBRIS_GROUPS = 0x00040001
+/** @type {InstanceType<typeof RAPIER.World>} */
 export let world = null
 
 const synced = [] // { body, mesh, prev: {p, q}, curr: {p, q} }
@@ -93,6 +98,7 @@ export function addDynamic(mesh, shape, { density = 1, friction = 0.6, restituti
 }
 
 // Fixed collider at a world transform (no body needed for static geometry).
+/** @param {{x: number, y: number, z: number, w: number} | null} [rotation] */
 export function addFixed(shape, position, rotation = null, { friction = 0.8, restitution = 0 } = {}) {
   shape.setTranslation(position.x, position.y, position.z).setFriction(friction).setRestitution(restitution)
   if (rotation) shape.setRotation({ x: rotation.x, y: rotation.y, z: rotation.z, w: rotation.w })

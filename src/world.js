@@ -52,7 +52,7 @@ function outlineShape(points, scale = 1, cz = 0) {
   return s
 }
 
-function makeClouds() {
+export function makeClouds() {
   const rand = mulberry32(2024)
   const geo = new IcosahedronGeometry(1, 3)
   const mat = new MeshLambertMaterial({ color: '#ffffff', emissive: '#dcebff', emissiveIntensity: 0.62, fog: false })

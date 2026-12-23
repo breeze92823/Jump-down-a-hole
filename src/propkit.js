@@ -67,7 +67,9 @@ export function setNeonBloom(on) {
 }
 
 // --- Labels: outlined text sprites, repainted once Fredoka has loaded --------
-export const fontReady = document.fonts?.load ? document.fonts.load('700 96px Fredoka').catch(() => null) : Promise.resolve()
+export const fontReady = document.fonts?.load
+  ? Promise.all([document.fonts.load('700 96px Fredoka'), document.fonts.load('96px "Lilita One"')]).catch(() => null)
+  : Promise.resolve()
 export function label(text, height, opts) {
   const t = paintText(text, opts)
   const tex = new CanvasTexture(t.canvas)

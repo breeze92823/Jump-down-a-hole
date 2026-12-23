@@ -1,0 +1,1012 @@
+/* Hub HUD: hotbar, interact prompt, toast, mute. Sits above the touch zones. */
+.hud {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+  font-family: 'Fredoka', system-ui, sans-serif;
+  color: #fff;
+  --slot: clamp(46px, 7.2vmin, 68px);
+  --gap: clamp(4px, 0.8vmin, 8px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --bar-bottom: calc(var(--safe-b) + clamp(10px, 2.4vmin, 24px));
+}
+.hud * {
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.hotbar {
+  position: absolute;
+  left: 50%;
+  bottom: var(--bar-bottom);
+  transform: translateX(-50%);
+  display: flex;
+  gap: var(--gap);
+}
+.slot {
+  position: relative;
+  pointer-events: auto;
+  width: var(--slot);
+  height: var(--slot);
+  padding: 0;
+  border: 3px solid rgba(48, 34, 26, 0.75);
+  border-radius: 10px;
+  background: rgba(120, 104, 88, 0.5);
+  color: rgba(40, 32, 26, 0.6);
+  font: 600 clamp(9px, 1.4vmin, 12px) 'Fredoka', system-ui, sans-serif;
+  transition: transform 0.14s cubic-bezier(0.3, 1.8, 0.5, 1), border-color 0.14s, background 0.14s;
+}
+.slot b {
+  position: absolute;
+  z-index: 1;
+  left: 5px;
+  top: 2px;
+  font: 400 clamp(12px, 1.8vmin, 16px) 'Lilita One', 'Fredoka', sans-serif;
+  color: #fff;
+  text-shadow: 0 0 3px #000, 0 1px 2px #000;
+}
+.slot img {
+  position: absolute;
+  inset: 8%;
+  width: 84%;
+  height: 84%;
+  pointer-events: none;
+}
+.slot.full {
+  background: linear-gradient(rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0.05)), var(--rarity);
+  border-color: #2a1c14;
+}
+.slot.on {
+  transform: translateY(-9px) scale(1.09);
+  border-color: #ffe14a;
+  box-shadow: 0 0 14px rgba(255, 215, 60, 0.8);
+}
+.held-name,
+.toast {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font: 400 clamp(17px, 2.8vmin, 24px) 'Lilita One', 'Fredoka', sans-serif;
+  text-shadow: -2px -2px 0 #1d1512, 2px -2px 0 #1d1512, -2px 2px 0 #1d1512, 2px 2px 0 #1d1512, 0 3px 6px rgba(0, 0, 0, 0.5);
+}
+.held-name {
+  bottom: calc(var(--bar-bottom) + var(--slot) + 16px);
+}
+.toast {
+  top: calc(env(safe-area-inset-top, 0px) + 22%);
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.toast.show {
+  opacity: 1;
+}
+
+/* Desktop: a key hint floating over the station. */
+.interact {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 16px 7px 8px;
+  border: 0;
+  border-radius: 14px;
+  background: rgba(28, 22, 20, 0.82);
+  color: #fff;
+  font: 600 18px 'Fredoka', system-ui, sans-serif;
+  white-space: nowrap;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.interact[hidden] {
+  display: none;
+}
+.interact kbd {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: #fff;
+  color: #231b18;
+  font: 400 21px 'Lilita One', 'Fredoka', sans-serif;
+  box-shadow: inset 0 -3px 0 #c9c2bd;
+}
+.interact.off {
+  color: #d6cdc6;
+}
+.interact.off kbd {
+  background: #8b827c;
+}
+.mute {
+  position: absolute;
+  top: max(calc(env(safe-area-inset-top, 0px) + clamp(12px, 3vmin, 24px)), calc(var(--taken-right, 0px) + 6px));
+  right: calc(env(safe-area-inset-right, 0px) + clamp(12px, 3vmin, 24px));
+  width: 44px;
+  height: 44px;
+  padding: 10px;
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  border-radius: 50%;
+  background: rgba(11, 42, 85, 0.45);
+  color: #fff;
+  pointer-events: auto;
+}
+.mute svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.mute .waves,
+.mute.off .cross {
+  display: block;
+}
+.mute .cross,
+.mute.off .waves {
+  display: none;
+}
+.debug {
+  position: absolute;
+  right: calc(env(safe-area-inset-right, 0px) + 12px);
+  top: calc(env(safe-area-inset-top, 0px) + 84px);
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.7);
+  color: #b8ff9c;
+  font: 12px/1.5 ui-monospace, Consolas, monospace;
+}
+.debug[hidden] {
+  display: none;
+}
+
+/* Touch: the prompt becomes one large button within thumb reach. */
+.touch-ui .mute {
+  right: calc(env(safe-area-inset-right, 0px) + clamp(12px, 3vmin, 24px) + 108px);
+}
+.touch-ui .interact {
+  left: 50%;
+  top: auto;
+  bottom: calc(var(--bar-bottom) + var(--slot) + 18px);
+  transform: translateX(-50%) !important;
+  min-width: 168px;
+  min-height: 68px;
+  justify-content: center;
+  padding: 0 26px;
+  border: 3px solid #fff;
+  border-radius: 34px;
+  background: linear-gradient(#8be84a, #45ad25);
+  font: 400 22px 'Lilita One', 'Fredoka', sans-serif;
+  text-shadow: 0 2px 3px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 5px 0 #2b6e18, 0 9px 18px rgba(0, 0, 0, 0.35);
+}
+.touch-ui .interact:active {
+  filter: brightness(1.12);
+  box-shadow: 0 2px 0 #2b6e18;
+}
+.touch-ui .interact.off {
+  background: rgba(70, 60, 56, 0.85);
+  box-shadow: 0 4px 0 rgba(30, 24, 22, 0.85);
+  font-size: 18px;
+}
+.touch-ui .interact kbd {
+  display: none;
+}
+.touch-ui .near-station .held-name {
+  display: none;
+}
+/* Portrait phones: the thumbs need the bottom corners, so the bar goes above them. */
+@media (orientation: portrait) {
+  .touch-ui .hud {
+    --slot: clamp(48px, 13vw, 64px);
+    --bar-bottom: calc(var(--safe-b) + clamp(12px, 3vmin, 24px) * 2 + clamp(72px, 20vmin, 100px) + clamp(52px, 14vmin, 70px) + 18px);
+  }
+  .touch-ui .slot.spare {
+    display: none;
+  }
+}
+@media (orientation: landscape) and (max-height: 480px) {
+  .touch-ui .hud {
+    --slot: 44px;
+  }
+  .touch-ui .interact {
+    min-height: 60px;
+  }
+}
+@media (orientation: landscape) and (max-width: 760px) {
+  .touch-ui .slot.spare {
+    display: none;
+  }
+}
+
+/* --- Progress: depth, health, money, goal (progressHud.ts) ------------------- */
+.hud {
+  --health: clamp(22px, 4.4vmin, 40px);
+  --outline: -2px -2px 0 #1d1512, 2px -2px 0 #1d1512, -2px 2px 0 #1d1512, 2px 2px 0 #1d1512, 0 3px 0 #1d1512;
+  --bar-low: calc(var(--safe-b) + clamp(10px, 2.4vmin, 24px));
+  --bar-bottom: calc(var(--bar-low) + var(--health) + 12px);
+}
+.depth-top,
+.health,
+.cash,
+.goal,
+.pop {
+  position: absolute;
+  font: 400 clamp(17px, 2.9vmin, 28px) 'Lilita One', 'Fredoka', sans-serif;
+  text-shadow: var(--outline);
+  white-space: nowrap;
+}
+.depth-top {
+  left: 50%;
+  top: max(calc(env(safe-area-inset-top, 0px) + clamp(10px, 2vmin, 20px)), calc(var(--taken-mid, 0px) + 6px));
+  transform: translateX(-50%);
+  width: min(46vw, 440px);
+  text-align: center;
+}
+.depth-top b {
+  font-weight: 400;
+  color: #ffeebb;
+}
+.next {
+  position: relative;
+  height: clamp(20px, 3.8vmin, 36px);
+  margin-top: 8px;
+  border: 3px solid #3a2c22;
+  border-radius: 7px;
+  background: rgba(110, 96, 84, 0.85);
+  overflow: hidden;
+}
+.next i,
+.health i {
+  position: absolute;
+  inset: 0;
+  transform-origin: left;
+  transition: transform 0.25s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.next i {
+  background: linear-gradient(#ffd07a, #eda63c);
+}
+.next span,
+.health span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 0.72em;
+}
+.next-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 3px;
+  font-size: 0.72em;
+}
+.next-row em {
+  font-style: normal;
+}
+.no-next .next,
+.no-next .next-row {
+  display: none;
+}
+.health {
+  left: 50%;
+  bottom: calc(var(--bar-bottom) - var(--health) - 12px);
+  width: min(74vw, 460px);
+  height: var(--health);
+  margin-left: calc(min(74vw, 460px) / -2);
+  box-sizing: border-box;
+  border: 3px solid #4a3d33;
+  border-radius: 8px;
+  background: rgba(60, 40, 38, 0.85);
+  overflow: hidden;
+}
+.health i {
+  background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 3px), rgba(120, 10, 10, 0.35) calc(10% - 3px) 10%), linear-gradient(#ff8f86, #ff4a42 55%, #e02a26);
+}
+.health span {
+  font-size: 1em;
+}
+.health.bump {
+  animation: hud-bump 0.3s;
+}
+.health.low {
+  animation: hud-alarm 0.4s infinite alternate;
+}
+.cash {
+  left: calc(env(safe-area-inset-left, 0px) + clamp(12px, 2vmin, 28px));
+  bottom: var(--bar-low);
+  min-width: clamp(130px, 20vmin, 260px);
+  padding: 8px 18px;
+  border-radius: 12px;
+  background: rgba(70, 55, 40, 0.45);
+  color: #7cf25c;
+  font-size: clamp(22px, 4.6vmin, 46px);
+}
+.cash b {
+  margin-right: 0.45em;
+  font-weight: 400;
+}
+.cash.bump {
+  animation: hud-bump 0.5s;
+}
+.goal {
+  left: 50%;
+  bottom: calc(var(--bar-bottom) + var(--slot) + 56px);
+  max-width: 94vw;
+  transform: translateX(-50%);
+  white-space: normal;
+  text-align: center;
+  width: max-content;
+  font: 600 clamp(19px, 3.8vmin, 38px) 'Fredoka', sans-serif;
+}
+.goal:empty {
+  display: none;
+}
+.goal.arrive {
+  animation: goal-arrive 0.7s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+.pop {
+  color: #ff8a7d;
+  font-size: clamp(22px, 4.2vmin, 42px);
+  animation: hud-pop 1s forwards;
+}
+.pop.big {
+  color: #ffd84a;
+  font-size: clamp(30px, 6vmin, 60px);
+}
+@keyframes hud-bump {
+  30% { transform: scale(1.06, 1.18); }
+}
+@keyframes hud-alarm {
+  to { box-shadow: 0 0 0 4px rgba(255, 60, 50, 0.55); filter: brightness(1.25); }
+}
+@keyframes goal-arrive {
+  0% { transform: translateX(-50%) scale(0.4); opacity: 0; }
+}
+@keyframes hud-card {
+  0% { opacity: 0; transform: translateX(-50%) scale(0.3); }
+  10% { opacity: 1; transform: translateX(-50%) scale(1.15); }
+  16%, 80% { opacity: 1; transform: translateX(-50%) scale(1); }
+  100% { opacity: 0; transform: translateX(-50%) translateY(-24px); }
+}
+@keyframes hud-pop {
+  0% { transform: translate(-50%, 0) scale(0.3) rotate(-8deg); opacity: 0; }
+  18% { transform: translate(-50%, -18px) scale(1.25) rotate(3deg); opacity: 1; }
+  35% { transform: translate(-50%, -30px) scale(1); }
+  70% { opacity: 1; }
+  100% { transform: translate(-50%, -95px) scale(0.9); opacity: 0; }
+}
+
+/* Touch: the joystick owns the bottom left, so money sits under the corner buttons. */
+.touch-ui .cash {
+  left: auto;
+  right: calc(env(safe-area-inset-right, 0px) + clamp(12px, 3vmin, 24px));
+  bottom: auto;
+  top: calc(env(safe-area-inset-top, 0px) + clamp(12px, 3vmin, 24px) + 54px);
+  min-width: 0;
+  padding: 3px 12px;
+  font-size: 20px;
+}
+.touch-ui .goal {
+  bottom: calc(var(--bar-bottom) + var(--slot) + 18px);
+}
+.touch-ui .near-station .goal {
+  bottom: calc(var(--bar-bottom) + var(--slot) + 98px);
+}
+@media (orientation: portrait) {
+  .touch-ui .hud {
+    --bar-bottom: calc(var(--safe-b) + clamp(12px, 3vmin, 24px) * 2 + clamp(72px, 20vmin, 100px) + clamp(52px, 14vmin, 70px) + 30px + var(--health));
+  }
+  /* Below the corner buttons and the portal's toolbar. */
+  .touch-ui .depth-top {
+    top: max(calc(env(safe-area-inset-top, 0px) + 66px), calc(var(--taken-mid, 0px) + 6px));
+    width: 60vw;
+  }
+  .touch-ui .cash {
+    top: calc(env(safe-area-inset-top, 0px) + 164px);
+  }
+}
+/* Landscape phones: thumbs hold both bottom corners, so the bar stays narrow. */
+@media (orientation: landscape) and (max-height: 480px) {
+  .touch-ui .health {
+    width: 36vw;
+    margin-left: -18vw;
+  }
+  .touch-ui .near-station .goal {
+    bottom: calc(var(--bar-bottom) + var(--slot) + 88px);
+  }
+}
+
+/* --- Upgrades (upgrades.ts) and egg sizes ------------------------------------- */
+.slot small {
+  position: absolute;
+  right: 3px;
+  bottom: 1px;
+  font: 400 clamp(10px, 1.5vmin, 14px) 'Lilita One', sans-serif;
+  color: #fff;
+  text-shadow: 0 0 3px #000, 0 1px 2px #000;
+}
+.menu-bar {
+  position: absolute;
+  right: calc(env(safe-area-inset-right, 0px) + clamp(12px, 3vmin, 24px));
+  top: 50%;
+  display: grid;
+  gap: clamp(8px, 1.6vmin, 16px);
+  transform: translateY(-50%);
+}
+.menu-button {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 1px;
+  width: clamp(62px, 9.4vmin, 88px);
+  height: clamp(62px, 9.4vmin, 88px);
+  padding: 4px 0 2px;
+  border: 3px solid #1d1512;
+  border-radius: 14px;
+  background: linear-gradient(#5cc4ff, #2388e6);
+  color: #fff;
+  font: 400 clamp(12px, 1.8vmin, 16px) 'Lilita One', sans-serif;
+  text-shadow: var(--outline);
+  pointer-events: auto;
+  cursor: pointer;
+}
+.menu-button[hidden] {
+  display: none;
+}
+.menu-button.pets {
+  background: linear-gradient(#ffb0d8, #e85a9c);
+}
+.menu-button.map {
+  background: linear-gradient(#a8ec7a, #4aae3a);
+}
+.menu-button.shop {
+  background: linear-gradient(#ffd86a, #f0962e);
+}
+.menu-button svg {
+  width: 54%;
+  fill: #fff;
+  stroke: #1d1512;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+}
+.menu-button.can::after {
+  content: '!';
+  position: absolute;
+  right: -9px;
+  top: -9px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 3px solid #1d1512;
+  border-radius: 50%;
+  background: #ff4a42;
+  font-size: 17px;
+  text-shadow: none;
+}
+.menu-button:active {
+  transform: scale(0.94);
+}
+.in-dive .menu-bar,
+.results-open .menu-bar {
+  display: none;
+}
+.menu {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  padding: max(8px, calc(var(--taken-mid, 0px) * 0.35)) 8px 8px;
+  background: rgba(16, 20, 34, 0.55);
+  pointer-events: auto;
+}
+.menu[hidden] {
+  display: none;
+}
+.menu .sheet {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(97vw, 660px);
+  max-height: min(94dvh, 860px);
+  box-sizing: border-box;
+  padding: 14px 16px 16px;
+  border: 4px solid #1d1512;
+  border-radius: 22px;
+  background: linear-gradient(#3f8fd6, #235ea6);
+}
+.menu h2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+  margin: 2px 56px 10px 4px;
+  font: 400 clamp(23px, 4vmin, 30px) 'Lilita One', sans-serif;
+  text-shadow: var(--outline);
+}
+.menu h2 small {
+  display: flex;
+  gap: 12px;
+  font-size: 18px;
+}
+.menu h2 b {
+  font-weight: 400;
+}
+.menu .m {
+  color: #8df25c;
+}
+.menu .w {
+  color: #ffd84a;
+}
+.menu .close {
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  width: 46px;
+  height: 46px;
+  border: 3px solid #1d1512;
+  border-radius: 12px;
+  background: #ff5b50;
+  color: #fff;
+  font: 600 20px 'Fredoka', sans-serif;
+  cursor: pointer;
+}
+.menu nav {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.menu nav button {
+  height: 44px;
+  border: 3px solid #1d1512;
+  border-radius: 12px;
+  background: #1c4a86;
+  cursor: pointer;
+}
+.menu nav button.on {
+  background: #ffcf4a;
+}
+.menu nav svg {
+  height: 26px;
+  fill: rgba(255, 255, 255, 0.92);
+  stroke: #1d1512;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+.menu .page {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+  padding-right: 4px;
+}
+.hud .menu .page,
+.hud .menu .page * {
+  touch-action: pan-y;
+}
+.menu .page button {
+  min-width: 96px;
+  min-height: 46px;
+  padding: 0 12px;
+  border: 3px solid #1d1512;
+  border-radius: 11px;
+  background: linear-gradient(#a4f56a, #55b82e);
+  color: #fff;
+  font: 400 clamp(15px, 2.4vmin, 19px) 'Lilita One', sans-serif;
+  text-shadow: var(--outline);
+  cursor: pointer;
+}
+.menu .page button.win {
+  background: linear-gradient(#ffe06a, #e89a1e);
+}
+.menu .page button.poor {
+  background: linear-gradient(#9aa4b4, #6a7484);
+}
+.menu .page button.max {
+  background: rgba(16, 30, 60, 0.6);
+  color: #b8cbe6;
+  cursor: default;
+}
+.menu .rows {
+  display: grid;
+  gap: 8px;
+}
+.menu .row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 3px solid #1d1512;
+  border-radius: 14px;
+  background: rgba(17, 45, 92, 0.72);
+}
+.menu .row svg {
+  width: 40px;
+  fill: none;
+  stroke: #ffd84a;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.menu .row img {
+  width: 42px;
+}
+.menu p {
+  margin: 0;
+}
+.menu .row p b,
+.menu .stop p b {
+  display: block;
+  font: 400 clamp(16px, 2.7vmin, 20px) 'Lilita One', sans-serif;
+  text-shadow: var(--outline);
+}
+.menu .row p i {
+  color: #ffd84a;
+  font-style: normal;
+}
+.menu .row p span,
+.menu .stop p span {
+  font: 500 clamp(13px, 2vmin, 15px)/1.25 'Fredoka', sans-serif;
+  color: #d5e6ff;
+}
+.menu .hint {
+  margin: 0 4px 10px;
+  color: #d5e6ff;
+  font: 500 15px/1.3 'Fredoka', sans-serif;
+}
+.menu h3 {
+  margin: 12px 4px 6px;
+  font: 400 20px 'Lilita One', sans-serif;
+  text-shadow: var(--outline);
+}
+.menu .facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 10px;
+}
+.menu .facts span {
+  padding: 4px 10px;
+  border-radius: 10px;
+  background: rgba(17, 45, 92, 0.72);
+  font: 600 14px 'Fredoka', sans-serif;
+}
+.menu .pets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+  gap: 8px;
+}
+.menu .page .pet {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  min-width: 0;
+  padding: 4px 4px 7px;
+  background: linear-gradient(rgba(255, 255, 255, 0.2), rgba(10, 20, 50, 0.4)), var(--rarity);
+}
+.menu .pet.on {
+  outline: 4px solid #fff;
+}
+.menu .pet.away img {
+  opacity: 0.35;
+}
+.menu .pet img {
+  width: 78px;
+  height: 78px;
+}
+.menu .pet b {
+  font-weight: 400;
+  font-size: 13px;
+  line-height: 1.05;
+}
+.menu .pet span {
+  color: #b8ff8a;
+  font-size: 13px;
+}
+.menu .pet em {
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  padding: 1px 6px;
+  border-radius: 7px;
+  background: #1c4a86;
+  font-size: 11px;
+  font-style: normal;
+  text-shadow: none;
+}
+.menu .pet em.merge {
+  left: auto;
+  right: 4px;
+  background: #ff4a42;
+}
+.menu .detail {
+  display: grid;
+  grid-template-columns: 86px minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 12px;
+  margin-bottom: 10px;
+  padding: 8px 12px;
+  border: 3px solid #1d1512;
+  border-radius: 14px;
+  background: linear-gradient(90deg, var(--rarity), rgba(17, 45, 92, 0.85) 45%);
+}
+.menu .detail img {
+  width: 86px;
+}
+.menu .detail b,
+.menu .detail i,
+.menu .detail span {
+  display: block;
+  font-style: normal;
+}
+.menu .detail b {
+  font: 400 21px 'Lilita One', sans-serif;
+  text-shadow: var(--outline);
+}
+.menu .detail i,
+.menu .detail span {
+  font: 600 15px 'Fredoka', sans-serif;
+  text-shadow: 0 1px 2px #000;
+}
+.menu .acts {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.menu .acts button {
+  flex: 1;
+}
+.menu .need {
+  padding: 4px 12px 12px;
+  border: 3px solid #1d1512;
+  border-radius: 14px;
+  background: rgba(17, 45, 92, 0.72);
+}
+.menu .need p {
+  margin-bottom: 10px;
+  font: 500 16px/1.35 'Fredoka', sans-serif;
+}
+.menu .need.end {
+  margin-bottom: 10px;
+  background: linear-gradient(#a8465c, #7a2a44);
+}
+.menu ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.menu li {
+  display: grid;
+  grid-template-columns: 24px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  font: 600 16px 'Fredoka', sans-serif;
+}
+.menu li i {
+  width: 18px;
+  height: 18px;
+  border: 2px solid #9ab8e0;
+  border-radius: 6px;
+}
+.menu li.ok {
+  color: #a8f58a;
+}
+.menu li.ok i {
+  border-color: #a8f58a;
+  background: linear-gradient(45deg, transparent 42%, #a8f58a 42% 58%, transparent 58%);
+}
+.menu .stop {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 6px;
+  padding: 7px 10px;
+  border: 3px solid #1d1512;
+  border-radius: 12px;
+  background: rgba(17, 45, 92, 0.72);
+}
+.menu .stop.on {
+  outline: 3px solid #ffd84a;
+}
+.menu .stop.locked {
+  opacity: 0.65;
+}
+.menu .stop > i {
+  align-self: stretch;
+  border: 2px solid #1d1512;
+  border-radius: 6px;
+}
+.menu .stop em {
+  color: #ffd84a;
+  font-style: normal;
+}
+.menu .tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.menu .page .tabs button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  background: var(--c);
+}
+.menu .page .tabs button.on {
+  outline: 3px solid #fff;
+}
+.menu .figures {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.menu figure {
+  margin: 0;
+  text-align: center;
+  font: 600 12px 'Fredoka', sans-serif;
+}
+.menu figure img {
+  width: min(84px, 100%);
+}
+.menu figure.dark img {
+  filter: brightness(0) opacity(0.5);
+}
+.menu .entry {
+  margin-bottom: 6px;
+  padding: 7px 12px;
+  border-radius: 11px;
+  background: #fff2d4;
+  color: #4a3220;
+}
+.menu .entry b,
+.menu .entry span {
+  display: block;
+  text-shadow: none;
+}
+.menu .entry b {
+  font: 400 18px 'Lilita One', sans-serif;
+}
+.menu .entry span {
+  font: 500 15px/1.3 'Fredoka', sans-serif;
+}
+.menu .entry.dark {
+  background: rgba(17, 45, 92, 0.6);
+  color: #9ab4d8;
+}
+.menu.moved .sheet {
+  gap: 14px;
+  text-align: center;
+}
+.menu.moved h2 {
+  margin: 0;
+}
+.menu.moved button {
+  min-height: 54px;
+  border: 3px solid #1d1512;
+  border-radius: 12px;
+  background: linear-gradient(#a4f56a, #55b82e);
+  color: #fff;
+  font: 400 24px 'Lilita One', sans-serif;
+}
+.wins {
+  position: absolute;
+  left: calc(env(safe-area-inset-left, 0px) + clamp(12px, 2vmin, 28px));
+  bottom: calc(var(--bar-low) + clamp(56px, 8vmin, 84px));
+  display: none;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 14px;
+  border-radius: 12px;
+  background: rgba(70, 55, 40, 0.45);
+  color: #ffd84a;
+  font: 400 clamp(18px, 3.2vmin, 32px) 'Lilita One', sans-serif;
+  text-shadow: var(--outline);
+}
+.wins.on {
+  display: flex;
+}
+.wins svg {
+  height: 1em;
+  fill: #ffd84a;
+  stroke: #1d1512;
+  stroke-width: 1.5;
+}
+.touch-ui .wins {
+  left: auto;
+  right: calc(env(safe-area-inset-right, 0px) + clamp(12px, 3vmin, 24px));
+  bottom: auto;
+  top: calc(env(safe-area-inset-top, 0px) + clamp(12px, 3vmin, 24px) + 92px);
+  padding: 2px 10px;
+  font-size: 18px;
+}
+.in-dive .wins {
+  display: none;
+}
+@media (orientation: portrait) {
+  .touch-ui .wins {
+    top: calc(env(safe-area-inset-top, 0px) + 202px);
+  }
+  .touch-ui .menu-bar {
+    top: 49%;
+    gap: 8px;
+  }
+  .touch-ui .menu-button {
+    width: 56px;
+    height: 56px;
+    font-size: 11px;
+  }
+}
+/* Low screens: two by two, above the thumb. */
+@media (orientation: landscape) and (max-height: 480px) {
+  .depth-top {
+    width: 36vw;
+  }
+  .menu-bar {
+    top: auto;
+    bottom: 34%;
+    grid-template-columns: 1fr 1fr;
+    transform: none;
+  }
+  .touch-ui .menu-bar {
+    top: 26%;
+    right: calc(env(safe-area-inset-right, 0px) + 112px);
+    bottom: auto;
+  }
+  .menu-button {
+    width: 54px;
+    height: 54px;
+    font-size: 11px;
+  }
+  .menu h2 {
+    margin-bottom: 4px;
+  }
+  .menu nav {
+    margin-bottom: 6px;
+  }
+  .menu nav button {
+    height: 36px;
+  }
+}
+.hub-banner {
+  position: absolute;
+  left: 50%;
+  top: 26%;
+  max-width: 94vw;
+  transform: translateX(-50%);
+  text-align: center;
+  opacity: 0;
+}
+.hub-banner b,
+.hub-banner span {
+  display: block;
+  text-shadow: var(--outline);
+}
+.hub-banner b {
+  color: #ffe14a;
+  font: 400 clamp(32px, 8vmin, 78px)/1.05 'Lilita One', sans-serif;
+}
+.hub-banner span {
+  margin-top: 8px;
+  font: 600 clamp(18px, 3.4vmin, 32px) 'Fredoka', sans-serif;
+}
+.hub-banner.show {
+  animation: hub-banner 5s;
+}
+@keyframes hub-banner {
+  0% { opacity: 0; transform: translateX(-50%) scale(0.5); }
+  8%, 86% { opacity: 1; transform: translateX(-50%); }
+  100% { opacity: 0; transform: translateX(-50%) translateY(-20px); }
+}

@@ -1,8 +1,8 @@
 // Every tunable constant lives here; the rest of src/ holds no theme values.
 
 // --- Identity -------------------------------------------------------------
-export const GAME_SLUG = 'bowling-roll' // slug registered on bloxity.io
-export const GAME_TITLE = 'Bowling Roll'
+export const GAME_SLUG = 'jump-down-a-hole' // slug registered on bloxity.io
+export const GAME_TITLE = 'Jump Down a Hole'
 
 // Forces the Bloxity SDK and avatar CDN to be treated as unavailable (see .env.example).
 export const DEV_MODE = import.meta.env.VITE_DEV_MODE === 'true'
@@ -22,7 +22,7 @@ export const BEACH = {
   fenceHeight: 3, // invisible wall around the sand so nobody walks into the sea
 }
 export const WATER = { level: -0.6, size: 1400, color: '#12a9e6', shallow: '#7ff0ff' }
-export const SPAWN = { x: 0, y: 0.05, z: 8 }
+export const SPAWN = { x: 0, y: 0.05, z: 41 } // on the local plot's path, facing the Hole
 export const SPAWN_FACING = Math.PI // yaw the character faces on spawn (PI = toward -Z)
 
 // --- Player modes (modes.js) -------------------------------------------------
@@ -49,28 +49,29 @@ export const PHYSICS = {
   maxSlope: 50, // degrees the player can walk up
   snapToGround: 0.4, // m the controller stays glued to downward steps and slopes
   pushMass: 80, // kg the character weighs when shoving crates
-  killY: -6, // sank this far: respawn
+  maxFall: 18, // m/s terminal speed outside the Hole (hole/fall.ts has its own rules)
+  killY: -20000, // far below any dive (hole/dive.ts ends those): respawn
 }
 export const PLAYER_DIMS = { radius: 0.75, height: 1.8 } // capsule the character controller moves
 
 // --- Look ------------------------------------------------------------------
 export const RENDER = { exposure: 1.0 }
-export const FOG = { near: 170, far: 650 }
+export const FOG = { near: 170, far: 650, abyssNear: 45, abyssFar: 185 }
 // The two lighting moods lighting.js blends between (key N toggles).
 export const TIME_OF_DAY = {
   transition: 2.5, // s to blend day <-> night
   day: {
-    zenith: '#1576f0',
-    horizon: '#a9e2ff',
-    sunColor: '#fff4de',
-    // Sun + hemi + env together keep the pale sand (#eed39c) near its own tan;
-    // much more and ACES washes it (and the props) out to grey-white.
-    sunIntensity: 2.4,
+    zenith: '#0a62ee',
+    horizon: '#4fb8ff',
+    sunColor: '#fff2d8',
+    // There is no tone mapping: hemi + sun on a flat top add up to pi, i.e. ground
+    // shows its palette colour exactly, as sampled from the reference.
+    sunIntensity: 2.05,
     sunElevation: 55, // degrees above the horizon
     sunAzimuth: 35, // degrees, 0 = from +Z
-    hemiSky: '#e4f2ff',
-    hemiGround: '#d8c39a',
-    hemiIntensity: 0.8,
+    hemiSky: '#fdfaff',
+    hemiGround: '#cfc0b4',
+    hemiIntensity: 1.55,
     envIntensity: 0.45,
     lampIntensity: 0,
     stars: 0,
@@ -85,7 +86,7 @@ export const TIME_OF_DAY = {
     sunAzimuth: -60,
     hemiSky: '#3a4c80',
     hemiGround: '#1a1a22',
-    hemiIntensity: 0.35,
+    hemiIntensity: 1,
     envIntensity: 0.25,
     lampIntensity: 30,
     stars: 1,
@@ -93,7 +94,7 @@ export const TIME_OF_DAY = {
   },
 }
 export const LIGHT = {
-  shadowRange: 40, // half-width of the sun's shadow box around the player
+  shadowRange: 34, // half-width of the sun's shadow box around the player
   lampColor: '#ffb35c',
   lampDistance: 22,
 }
@@ -109,7 +110,7 @@ export const MATERIAL_PBR = {
 // --- Graphics presets, picked by the Bloxity graphics_quality setting ----------
 export const GRAPHICS_PRESETS = {
   Low: { shadows: false, shadowMap: 512, antialias: false, dpr: 1, bloom: false, particles: 0.35 },
-  Medium: { shadows: true, shadowMap: 1024, antialias: false, dpr: 1.25, bloom: false, particles: 0.6 },
+  Medium: { shadows: true, shadowMap: 1024, antialias: true, dpr: 1.25, bloom: false, particles: 0.6 },
   High: { shadows: true, shadowMap: 2048, antialias: true, dpr: 2, bloom: true, particles: 1 },
   Ultra: { shadows: true, shadowMap: 4096, antialias: true, dpr: 2, bloom: true, particles: 1 },
 }
@@ -117,7 +118,7 @@ export const GRAPHICS_PRESETS = {
 // Bloom (postfx.js): only HDR-bright pixels (above threshold, linear, before
 // tone mapping) glow: neon rails, waterfall, VIP gate, particles. Sunlit sand
 // stays under the threshold.
-export const BLOOM = { strength: 0.6, radius: 0.35, threshold: 2.0 }
+export const BLOOM = { strength: 0.6, radius: 0.35, threshold: 1.25 }
 // Neon materials (propkit.js): k = HDR colour multiplier with bloom on; with
 // bloom off they are capped at plainMax so they stay coloured, not white.
 export const NEON = { k: 3.5, plainMax: 1.2 }
@@ -147,23 +148,26 @@ export const TOUCH = {
 // --- Camera (camera.js) -------------------------------------------------------
 export const CAMERA = {
   fov: 70,
-  near: 0.1,
+  near: 0.25, // the Hub's floor layers are centimetres apart; nearer than this they z-fight far away
   far: 1200,
-  startPitch: 0.14, // radians above the horizon (low chase cam)
+  startPitch: 0.38, // radians above the horizon (measured from the reference)
   minPitch: -0.35,
-  maxPitch: 1.25,
+  maxPitch: 1.3,
   firstPersonPitch: 1.45, // |pitch| limit looking up/down in player mode
   eyeHeight: 0.92, // eye height as a fraction of player height (player mode)
-  distance: 12.4, // resting boom length, m
+  distance: 8.4, // resting boom length, m
   minDistance: 2.5, // wheel in past this enters player mode
   maxDistance: 26,
   followLerp: 14, // 1/s: the one smoothing stage, on the point the camera follows
-  targetHeight: 1.2, // look-at point as a fraction of player height
+  targetHeight: 0.85, // look-at point as a fraction of player height
   lookSensitivity: 0.0026, // rad per pixel of mouse movement
   zoomStep: 0.9, // m per wheel notch
   zoomEase: 12, // 1/s the zoom glides to its target
   speedFov: 6, // degrees the FOV widens at sprint speed
   speedEase: 3, // 1/s the speed framing eases in and out
+  diveFov: 24, // degrees the FOV widens at full diving speed
+  divePitch: 1.2, // the camera tips down to at least this while falling, radians
+  trainDistance: 0.72, // boom length while lifting, as a fraction of the resting one
   clearEase: 6, // 1/s the boom eases back out once a wall stops blocking it
 }
 
@@ -252,7 +256,43 @@ export const ANIM = {
     },
     bobY: -0.2,
   },
-  transitions: { toLocomotion: 0.14, toAirborne: 0.12, toLanding: 0.06 }, // s to blend a pose change
+  // Belly-down skydive in the Hole; the limbs flutter on top of it.
+  dive: {
+    pose: {
+      ArmL1: { x: deg(-62), z: deg(88) }, ArmR1: { x: deg(-62), z: deg(-88) },
+      ArmL2: { x: deg(-38) }, ArmR2: { x: deg(-38) },
+      LegL1: { x: deg(16), z: deg(20) }, LegR1: { x: deg(16), z: deg(-20) },
+      LegL2: { x: deg(38) }, LegR2: { x: deg(38) },
+      Spine1: { x: deg(-10) }, Neck1: { x: deg(-26) },
+    },
+    dart: { ArmL1: { x: deg(28), z: deg(14) }, ArmR1: { x: deg(28), z: deg(-14) }, LegL1: { x: deg(6), z: deg(3) }, LegR1: { x: deg(6), z: deg(-3) }, Neck1: { x: deg(-30) } },
+    pitch: deg(72), // the whole body tips forward...
+    nose: deg(62), // ...this much further when diving...
+    flare: deg(38), // ...and this much back when braking
+    flutter: deg(7),
+    frequency: 5.2, // Hz
+    ease: 5, // 1/s in and out of the tilt
+  },
+  // Barbell lift. The pose runs rack (bar at the shoulders) -> press (overhead);
+  // `dip` is the squat that starts the drive.
+  train: {
+    rack: {
+      ArmL1: { x: deg(-52), z: deg(-8) }, ArmR1: { x: deg(-52), z: deg(8) },
+      ArmL2: { x: deg(-108) }, ArmR2: { x: deg(-108) },
+      LegL1: { z: deg(9) }, LegR1: { z: deg(-9) }, Spine1: { x: deg(-4) }, Neck1: { x: deg(-6) },
+    },
+    press: {
+      ArmL1: { x: deg(-168), z: deg(-14) }, ArmR1: { x: deg(-168), z: deg(14) },
+      ArmL2: { x: deg(-8) }, ArmR2: { x: deg(-8) },
+      LegL1: { z: deg(12) }, LegR1: { z: deg(-12) }, Spine1: { x: deg(-7) }, Neck1: { x: deg(-16) },
+    },
+    dipAngle: deg(46), // thigh angle at the bottom of the squat
+    dipLean: deg(16),
+    shake: deg(2.6), // straining arms
+  },
+  // The right arm while something is held (replaces that part of any pose).
+  carry: { ArmR1: { x: deg(-68), z: deg(-24) }, ArmR2: { x: deg(-24), z: 0 } },
+  transitions: { toLocomotion: 0.14, toAirborne: 0.12, toLanding: 0.06, toDive: 0.3, toTrain: 0.25 }, // s to blend a pose change
 }
 
 export const FONT_FAMILY = 'Fredoka'
