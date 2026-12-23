@@ -170,9 +170,14 @@
   display: none;
 }
 
-/* Second row under the HUD's two corner buttons (see src/hole/hud.css). */
+/* Portrait: folded behind the HUD's "more" button, under its two (see src/hub/hud.css). */
 @media (orientation: portrait) {
   .touch-top {
-    top: calc(max(calc(var(--safe-t) + var(--pad)), calc(var(--taken-right, 0px) + 6px)) + 54px);
+    top: calc(max(calc(var(--safe-t) + var(--pad)), calc(var(--taken-right, 0px) + 6px)) + 156px);
+    flex-direction: column;
+    gap: 8px;
+  }
+  body:not(.more-open) .touch-top {
+    display: none;
   }
 }

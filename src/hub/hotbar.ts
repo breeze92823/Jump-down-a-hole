@@ -23,8 +23,9 @@ function press(e: HTMLElement, fn: () => void): void {
 
 const SPEAKER = '<svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="waves" d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/><path class="cross" d="m16 9.5 5 5M21 9.5l-5 5"/></svg>'
 const MOTION = '<svg viewBox="0 0 24 24"><path d="M3 8h11a3 3 0 1 0-3-3M3 12h15a3 3 0 1 1-3 3M3 16h7a3 3 0 1 1-3 3"/><path class="cross" d="M4 4l16 16"/></svg>'
+const MORE = '<svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="4.5"/></svg>'
 const CALM_KEY = 'hub.calm'
-const PHONE_SLOTS = 5 // portrait phones only show these (more if filled)
+const PHONE_SLOTS = 5 // narrow landscape phones only show these (more if filled); portrait shows filled ones only
 
 // DOM side of the Hub: hotbar, interact prompt / button, toast and mute.
 export class Hotbar {
@@ -85,10 +86,22 @@ export class Hotbar {
       this.toast(calm ? 'Reduced motion on' : 'Reduced motion off')
     })
     showCalm()
+    // Portrait phones fold the corner buttons (these and touch.js's) behind this one.
+    const more = el('button', 'mute more', MORE)
+    more.setAttribute('aria-label', 'More buttons')
+    const showMore = (open: boolean): void => {
+      document.body.classList.toggle('more-open', open)
+      more.setAttribute('aria-expanded', String(open))
+    }
+    press(more, () => showMore(!document.body.classList.contains('more-open')))
+    showMore(false)
+    window.addEventListener('pointerdown', (e) => {
+      if (!(e.target instanceof Element && e.target.closest('.mute, .touch-top'))) showMore(false)
+    }, { capture: true })
     press(this.promptBox, onInteract)
     this.promptBox.hidden = true
     this.toastBox.setAttribute('role', 'status')
-    this.root.append(bar, this.name, this.toastBox, this.promptBox, mute, motion)
+    this.root.append(bar, this.name, this.toastBox, this.promptBox, mute, motion, more)
     document.body.append(this.root)
     state.on((e) => e.type === 'hotbar' && this.draw())
     this.draw()

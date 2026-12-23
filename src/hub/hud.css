@@ -151,6 +151,9 @@
 .mute.off .waves {
   display: none;
 }
+.more {
+  display: none;
+}
 .debug {
   position: absolute;
   right: calc(env(safe-area-inset-right, 0px) + 12px);
@@ -206,9 +209,6 @@
   .touch-ui .hud {
     --slot: clamp(48px, 13vw, 64px);
     --bar-bottom: calc(var(--safe-b) + clamp(12px, 3vmin, 24px) * 2 + clamp(72px, 20vmin, 100px) + clamp(52px, 14vmin, 70px) + 18px);
-  }
-  .touch-ui .slot.spare {
-    display: none;
   }
 }
 @media (orientation: landscape) and (max-height: 480px) {
@@ -402,14 +402,6 @@
 @media (orientation: portrait) {
   .touch-ui .hud {
     --bar-bottom: calc(var(--safe-b) + clamp(12px, 3vmin, 24px) * 2 + clamp(72px, 20vmin, 100px) + clamp(52px, 14vmin, 70px) + 30px + var(--health));
-  }
-  /* Below the corner buttons and the portal's toolbar. */
-  .touch-ui .depth-top {
-    top: max(calc(env(safe-area-inset-top, 0px) + 66px), calc(var(--taken-mid, 0px) + 6px));
-    width: 60vw;
-  }
-  .touch-ui .cash {
-    top: calc(env(safe-area-inset-top, 0px) + 164px);
   }
 }
 /* Landscape phones: thumbs hold both bottom corners, so the bar stays narrow. */
@@ -935,20 +927,6 @@
 .in-dive .wins {
   display: none;
 }
-@media (orientation: portrait) {
-  .touch-ui .wins {
-    top: calc(env(safe-area-inset-top, 0px) + 202px);
-  }
-  .touch-ui .menu-bar {
-    top: 49%;
-    gap: 8px;
-  }
-  .touch-ui .menu-button {
-    width: 56px;
-    height: 56px;
-    font-size: 11px;
-  }
-}
 /* Low screens: two by two, above the thumb. */
 @media (orientation: landscape) and (max-height: 480px) {
   .depth-top {
@@ -1009,4 +987,168 @@
   0% { opacity: 0; transform: translateX(-50%) scale(0.5); }
   8%, 86% { opacity: 1; transform: translateX(-50%); }
   100% { opacity: 0; transform: translateX(-50%) translateY(-20px); }
+}
+
+/* --- Portrait phones: the middle belongs to the player ------------------------------
+   Left, under Boxity's chat: money, wins, health, depth, goal. Right: "more" and the menus.
+   Bottom: the thumbs, with the eggs just above them. The dive keeps its own layout. */
+@media (orientation: portrait) {
+  .touch-ui .hud {
+    --pad: clamp(12px, 3vmin, 24px);
+    --edge-l: calc(env(safe-area-inset-left, 0px) + var(--pad));
+    --edge-r: calc(env(safe-area-inset-right, 0px) + var(--pad));
+    --right-top: max(calc(env(safe-area-inset-top, 0px) + var(--pad)), calc(var(--taken-right, 0px) + 6px));
+    --left-top: max(calc(env(safe-area-inset-top, 0px) + 58px), calc(var(--taken-mid, 0px) + 6px));
+    --panel: clamp(140px, 40vw, 260px);
+    /* Top edge of the thumb buttons (touch.css). */
+    --thumbs: calc(var(--safe-b) + var(--pad) + clamp(72px, 20vmin, 100px) + clamp(52px, 14vmin, 70px) + 20px);
+  }
+
+  /* Right edge */
+  .touch-ui .hud .mute {
+    top: calc(var(--right-top) + 52px);
+    right: var(--edge-r) !important;
+  }
+  .touch-ui .hud .mute.motion {
+    top: calc(var(--right-top) + 104px);
+  }
+  .touch-ui .hud .mute.more {
+    display: block;
+    top: var(--right-top);
+  }
+  body.touch-ui:not(.more-open) .mute:not(.more),
+  .touch-ui.more-open .menu-bar {
+    display: none;
+  }
+  .more-open .more {
+    background: rgba(255, 196, 64, 0.75);
+    border-color: #fff;
+  }
+  .touch-ui .menu-bar {
+    top: calc(var(--right-top) + 56px);
+    right: var(--edge-r);
+    gap: 8px;
+    transform: none;
+  }
+  .touch-ui .menu-button {
+    width: 54px;
+    height: 54px;
+    font-size: 11px;
+  }
+
+  /* Left panel */
+  .touch-ui .hud:not(.in-dive) .cash,
+  .touch-ui .hud:not(.in-dive) .wins {
+    top: var(--left-top);
+    right: auto;
+    box-sizing: border-box;
+    height: 26px;
+    padding: 0 8px;
+    border-radius: 9px;
+    font-size: 17px;
+    line-height: 26px;
+  }
+  .touch-ui .hud:not(.in-dive) .cash {
+    left: var(--edge-l);
+    min-width: 84px;
+  }
+  .touch-ui .hud:not(.in-dive) .wins {
+    left: calc(var(--edge-l) + 90px);
+    gap: 5px;
+  }
+  .touch-ui .hud:not(.in-dive) .health {
+    top: calc(var(--left-top) + 32px);
+    bottom: auto;
+    left: var(--edge-l);
+    width: var(--panel);
+    height: 20px;
+    margin: 0;
+    border-width: 2px;
+    font-size: 13px;
+  }
+  .touch-ui .hud:not(.in-dive) .regen {
+    top: calc(var(--left-top) + 32px);
+    bottom: auto;
+    left: calc(var(--edge-l) + var(--panel) + 6px);
+    height: 20px;
+    font-size: 13px;
+  }
+  .touch-ui .depth-top {
+    top: calc(var(--left-top) + 58px);
+    left: var(--edge-l);
+    width: var(--panel);
+    transform: none;
+    text-align: left;
+    font-size: 14px;
+  }
+  .touch-ui .next {
+    height: 18px;
+    margin-top: 3px;
+    border-width: 2px;
+  }
+  .touch-ui .next span,
+  .touch-ui .next-row {
+    font-size: 12px;
+  }
+  .touch-ui .next-row {
+    justify-content: flex-start;
+  }
+  .touch-ui .next-row b {
+    display: none; /* the bar already says it */
+  }
+  .touch-ui .goal {
+    top: calc(var(--left-top) + 126px);
+    bottom: auto !important;
+    left: var(--edge-l);
+    width: var(--panel);
+    transform: none;
+    text-align: left;
+    font-size: 15px;
+    line-height: 1.15;
+  }
+  .touch-ui .no-next ~ .goal {
+    top: calc(var(--left-top) + 82px);
+  }
+
+  /* Just above the thumbs: only the eggs you have, seven to a row */
+  .touch-ui .hud:not(.in-dive) {
+    --slot: 44px;
+  }
+  .touch-ui .hotbar {
+    bottom: var(--thumbs);
+    width: calc(100vw - 2 * var(--pad));
+    gap: 4px;
+    flex-wrap: wrap-reverse;
+    justify-content: center;
+  }
+  .touch-ui .slot:not(.full) {
+    display: none;
+  }
+  .touch-ui .slot.on {
+    transform: translateY(-4px) scale(1.06);
+  }
+  .touch-ui .held-name {
+    bottom: calc(var(--thumbs) + var(--slot) + 10px);
+    font-size: 16px;
+  }
+  .touch-ui .hotbar:has(.slot:nth-child(n + 8).full) ~ .held-name {
+    bottom: calc(var(--thumbs) + var(--slot) * 2 + 14px);
+  }
+  .touch-ui .interact {
+    bottom: calc(var(--thumbs) + 4px);
+    min-width: 136px;
+    min-height: 48px;
+    padding: 0 20px;
+    font-size: 19px;
+  }
+  .touch-ui .hotbar:has(.full) ~ .interact {
+    bottom: calc(var(--thumbs) + var(--slot) + 12px);
+  }
+  .touch-ui .hotbar:has(.slot:nth-child(n + 8).full) ~ .interact {
+    bottom: calc(var(--thumbs) + var(--slot) * 2 + 16px);
+  }
+  /* The button says it. */
+  .touch-ui .near-station .goal {
+    display: none;
+  }
 }

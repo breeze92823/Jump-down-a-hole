@@ -610,15 +610,32 @@
 }
 @media (orientation: portrait) {
   .touch-ui .fall-depth {
-    top: max(calc(env(safe-area-inset-top, 0px) + 58px), calc(var(--taken-mid, 0px) + 6px));
+    top: var(--left-top);
+    left: var(--edge-l);
+    transform: none;
+    text-align: left;
+  }
+  .touch-ui .fall-depth b {
+    font-size: clamp(44px, 12vmin, 84px);
+  }
+  .touch-ui .fall-depth p {
+    max-width: 48vw;
+    font-size: clamp(15px, 3.2vmin, 26px);
+    line-height: 1.15;
+    white-space: normal;
+  }
+  .touch-ui .fall-egg:not(.full) {
+    display: none;
   }
   .touch-ui .fall-depth p {
     margin-top: 0.5em;
   }
   .touch-ui .fall-bar {
-    top: max(26%, calc(var(--taken-mid, 0px) + 138px));
-    right: 46px;
-    height: 31%;
+    /* From under the money to above the tool button and the health bar. */
+    top: max(190px, calc(env(safe-area-inset-top, 0px) + 166px));
+    bottom: calc(var(--bar-bottom) + 90px);
+    height: auto;
+    max-height: 42vh;
   }
   .touch-ui .fall-combo {
     top: max(30%, calc(var(--taken-mid, 0px) + 138px));
@@ -832,13 +849,6 @@
   }
   .touch-ui .fall-bar {
     right: 62px;
-  }
-  /* Corner buttons two by two, beside Boxity's chat. */
-  .touch-ui .motion {
-    right: calc(env(safe-area-inset-right, 0px) + 66px) !important;
-  }
-  .touch-ui .mute:not(.motion) {
-    right: calc(env(safe-area-inset-right, 0px) + 12px);
   }
 }
 /* Landscape phones: everything beside the middle, clear of both thumbs and Boxity's chat. */

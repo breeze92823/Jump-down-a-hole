@@ -65,7 +65,7 @@ bloxity.onReservedAreas((areas) => {
   const low = (reach) => Math.max(0, ...areas.filter((a) => a.left + a.width > reach).map((a) => a.top + a.height))
   const side = Math.max(0, ...areas.filter((a) => a.top + a.height > h * 0.36).map((a) => a.left + a.width))
   const { style } = document.documentElement
-  style.setProperty('--taken-right', `${low(w - (h > w ? 105 : 230))}px`)
+  style.setProperty('--taken-right', `${low(w - (h > w ? 80 : 230))}px`)
   style.setProperty('--taken-mid', `${low(w / 2 - 80)}px`)
   style.setProperty('--taken-side', `${side}px`)
 })
