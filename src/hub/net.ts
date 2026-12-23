@@ -20,7 +20,6 @@ export interface Diver {
 }
 export interface NetEvents {
   save(save: Save, now: number, why: string): void
-  fresh(now: number): void // this account has no save yet
   guest(now: number): void
   ok(seq: number, sum: string): void
   back(): void // the same session again after a short drop
@@ -33,15 +32,30 @@ const MOVED_CODE = 4100 // backend src/constants.ts
 const RETRY = [2, 4, 8, 15, 30] // s
 const url = (import.meta.env.VITE_SERVER_URL as string | undefined) || ''
 
-function guestId(): string {
-  const key = 'hole.guest'
-  try {
-    const id = localStorage.getItem(key) ?? `guest-${crypto.randomUUID()}`
-    localStorage.setItem(key, id)
-    return id
-  } catch {
-    return `guest-${Math.random().toString(36).slice(2)}`
-  }
+// One other player in the room, as the server relays them (backend WorldState.ts).
+export interface Other {
+  username: string
+  pfp: string
+  uid: string
+  plot: number
+  depth: number
+  look: string
+  base: string
+  x: number
+  y: number
+  z: number
+  yaw: number
+  speed: number
+  vy: number
+  flags: number
+  layer: number
+  egg: string
+  emote: string
+}
+export type Move = Pick<Other, 'x' | 'y' | 'z' | 'yaw' | 'speed' | 'vy' | 'flags' | 'layer' | 'egg' | 'emote'>
+export interface LiveEvents {
+  knobs: Record<string, number>
+  events: { name: string; emoji: string }[]
 }
 
 export class Net {
@@ -50,20 +64,28 @@ export class Net {
   private userId = ''
   private tries = 0
   private stopped = false
-  private guest = guestId()
+  private devToken = ''
   private told = -2
+  private sent: Record<string, string> = {} // what this room was last told, per message type
+  // Set by the views: rewarded ads and video items, live events.
+  onAdOk: (crate: boolean) => void = () => {}
+  onVideo: (n: number, of: number) => void = () => {}
+  onEvents: (e: LiveEvents) => void = () => {}
 
   constructor(private on: NetEvents) {}
 
   // Called at start and whenever somebody signs in or out.
-  identify(userId: string): void {
+  identify(userId: string, devToken = ''): void {
     this.userId = userId
+    this.devToken = devToken
     this.ready = false
     if (this.room) this.hello()
     else if (!this.stopped) void this.connect()
   }
   private hello(): void {
-    this.room!.send('identify', { userId: this.userId || this.guest, username: bloxity.displayName(), pfp: bloxity.getPfp() })
+    this.sent = {}
+    // The server asks Boxity who the token belongs to; no token = guest.
+    this.room!.send('identify', { token: this.devToken || (this.userId ? bloxity.getToken() : ''), username: bloxity.displayName(), pfp: bloxity.getPfp() })
   }
 
   get possible(): boolean {
@@ -84,10 +106,15 @@ export class Net {
         this.ready = true
         on.save(m.save, m.now, m.why)
       })
-      room.onMessage('fresh', (m) => on.fresh(m.now))
       room.onMessage('guest', (m) => on.guest(m.now))
       room.onMessage('ok', (m) => on.ok(m.seq, m.sum))
-      room.onMessage('offline', () => on.offline())
+      room.onMessage('offline', () => {
+        on.offline()
+        setTimeout(() => this.room === room && !this.ready && this.hello(), 10_000)
+      })
+      room.onMessage('adOk', (m) => this.onAdOk(!!m.crate))
+      room.onMessage('video', (m) => this.onVideo(m.n, m.of))
+      room.onMessage('events', (m) => this.onEvents(m))
       room.onMessage('board', (m) => on.board(m.rows))
       const moved = (): void => {
         if (this.stopped) return
@@ -156,8 +183,24 @@ export class Net {
   command({ seq, at, c }: Sent): void {
     this.room?.send('do', { seq, at, c })
   }
-  adopt(save: Save): void {
-    this.room?.send('adopt', { save })
+  ad(token: string): void {
+    this.room?.send('ad', { token })
+  }
+  // Tells the room something only when it differs from last time.
+  tell(type: 'move' | 'look' | 'base', message: object): void {
+    if (!this.room) return
+    const json = JSON.stringify(message)
+    if (this.sent[type] === json) return
+    this.sent[type] = json
+    this.room.send(type, message)
+  }
+  // Everybody else in the room, and which plot is ours.
+  others(fn: (p: Other, id: string) => void): number {
+    const players = (this.room?.state as any)?.players
+    const me = players?.get?.(this.room!.sessionId)
+    if (!me) return -1
+    players.forEach((p: Other, id: string) => id !== this.room!.sessionId && fn(p, id))
+    return me.plot
   }
   sync(): void {
     this.room?.send('sync')

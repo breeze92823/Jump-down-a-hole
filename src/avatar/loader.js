@@ -13,6 +13,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import {
   Color,
   FrontSide,
+  Matrix4,
   MeshStandardMaterial,
   NearestFilter,
   NearestMipmapLinearFilter,
@@ -21,6 +22,7 @@ import {
 } from 'three'
 import { MATERIAL_PBR, PLAYER_DIMS, PROPORTIONS, RIG, RIG_HEIGHT, clamp } from '../config.js'
 import { AVATAR_SLOTS, assetUrl, composedSkinUrl, describeItem, isEquipped, itemUrls, partUrl, skinUrl } from './cdn.js'
+import { characterAccessoryMatrix } from '../bloxity.js'
 
 const HAT_LIFT = 0.8
 
@@ -161,22 +163,21 @@ async function applyPart(root, slot, id) {
   target.geometry = geometry
 }
 
-async function applyItem(root, slot, id) {
-  const anchor = root.nodes[slot.attach]
-  if (!anchor) return
+// The item's textured mesh, or null when it cannot be loaded.
+async function loadItem(slot, id) {
   const item = await describeItem(id)
   const fallback = slot.type ? itemUrls(slot, id) : {}
   const urls = {
     mesh: assetUrl(item?.assetPaths?.mesh) || fallback.mesh,
     texture: assetUrl(item?.assetPaths?.texture) || fallback.texture,
   }
-  if (!urls.mesh) return
+  if (!urls.mesh) return null
   let object
   try {
     object = await objLoader.loadAsync(urls.mesh)
   } catch (err) {
     console.warn('[avatarLoader] accessory failed to load', urls.mesh, err)
-    return
+    return null
   }
   let texture = null
   try {
@@ -192,11 +193,49 @@ async function applyItem(root, slot, id) {
       texture ? { map: texture, ...MATERIAL_PBR.PLAYER } : { color: '#cccccc', ...MATERIAL_PBR.PLAYER },
     )
   })
+  return object
+}
+
+async function applyItem(root, slot, id) {
+  const anchor = root.nodes[slot.attach]
+  if (!anchor) return
+  const object = await loadItem(slot, id)
+  if (!object) return
   // Hats are authored for the portal rig, whose renderer parents them to the
   // head bone lifted 0.8 up; at the bone origin they sink into the head.
   if (slot.at) object.position.set(...slot.at)
   else if (slot.key === 'hatId') object.position.set(0, HAT_LIFT, 0)
   anchor.add(object)
+}
+
+// Hands, shoes and held items: restInverse(bone) * [mirror] * the mesh, on the leaf bone.
+async function applyLeaf(root, slot, id, rest) {
+  const object = await loadItem(slot, id)
+  if (!object) return
+  for (const [name, flip] of [[slot.attach, false], [slot.mirror, true]]) {
+    if (!name || !root.nodes[name] || !rest[name]) continue
+    const copy = flip ? object.clone() : object
+    const m = rest[name].clone()
+    if (flip) m.multiply(new Matrix4().makeScale(-1, 1, 1))
+    copy.matrixAutoUpdate = false
+    copy.matrix.copy(m)
+    root.nodes[name].add(copy)
+  }
+}
+
+// A custom character wears only accessories: the SDK says where each bone's ones go.
+export async function attachCustomAccessories(root, equipped, character) {
+  const at = { hatId: [0, 5.6, 0], hairId: [0, 5.6, 0], maskId: [0, 5.6, 0], backId: [0, 4.2, 0], neckId: [0, 4.8, 0], chestId: [0, 3.6, 0], waistId: [0, 2.4, 0] }
+  await Promise.all(
+    AVATAR_SLOTS.filter((s) => at[s.key] && isEquipped(equipped[s.key]) && root.nodes[s.attach]).map(async (slot) => {
+      const matrix = characterAccessoryMatrix(character, slot.attach)
+      const object = matrix && (await loadItem(slot, equipped[slot.key]))
+      if (!object) return
+      object.matrixAutoUpdate = false
+      object.matrix.fromArray(matrix).multiply(new Matrix4().makeTranslation(...at[slot.key]))
+      root.nodes[slot.attach].add(object)
+    }),
+  )
 }
 
 // A hat can insist on a head ('-1' = the stock one) because it is modelled
@@ -220,6 +259,13 @@ export async function attachEquippedAccessories(root, equipped, { signal, skinTe
   if (!root || !equipped) return
   try {
     ownMaterials(root)
+    // Leaf-bone items are placed against the rest pose, before anything moves a bone.
+    root.updateMatrixWorld(true)
+    const rest = {}
+    for (const name of ['ArmL2_leaf', 'ArmR2_leaf', 'LegL2_leaf', 'LegR2_leaf']) {
+      const bone = root.nodes[name]
+      if (bone) rest[name] = new Matrix4().copy(root.matrixWorld).invert().multiply(bone.matrixWorld).invert()
+    }
     equipped = await withForcedHead(equipped)
     if (signal?.aborted) return
     await applySkin(root, equipped, skinTextureUrl)
@@ -227,7 +273,7 @@ export async function attachEquippedAccessories(root, equipped, { signal, skinTe
     // Slots load in parallel; each one swallows its own failure.
     await Promise.all(
       AVATAR_SLOTS.filter((slot) => isEquipped(equipped[slot.key])).map((slot) =>
-        slot.kind === 'part' ? applyPart(root, slot, equipped[slot.key]) : applyItem(root, slot, equipped[slot.key]),
+        slot.kind === 'part' ? applyPart(root, slot, equipped[slot.key]) : slot.kind === 'leaf' ? applyLeaf(root, slot, equipped[slot.key], rest) : applyItem(root, slot, equipped[slot.key]),
       ),
     )
   } catch (err) {

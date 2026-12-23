@@ -1,4 +1,4 @@
-import { CanvasTexture, Euler, Group, InstancedMesh, MathUtils, Matrix4, Mesh, MeshBasicMaterial, PlaneGeometry, Quaternion, SRGBColorSpace, Vector3 } from 'three'
+import { CanvasTexture, Euler, Group, MathUtils, Mesh, MeshBasicMaterial, PlaneGeometry, Quaternion, SRGBColorSpace, Vector3 } from 'three'
 import type { Material, Object3D, Scene } from 'three'
 import { PLAYER_DIMS, RIG_HEIGHT } from '../config.js'
 import { cameraMood } from '../camera.js'
@@ -67,6 +67,7 @@ export class Gym {
   private hands: Hand[] = []
 
   private bar: Mesh
+  private neighbours: { bar: Mesh; home: Vector3; level: number }[] = [] // index = plot - 1
   private barAway = 0 // 0 = on the hooks, 1 = in the hands
   private home = new Vector3()
   private homeTurn = new Quaternion().setFromEuler(new Euler(0, plotAngle(LOCAL_PLOT), 0))
@@ -92,13 +93,16 @@ export class Gym {
     this.bar.castShadow = true
     this.bar.frustumCulled = false
 
-    // The other plots' bars never move.
-    const rest = new InstancedMesh(buildBarbell(0), material, PLOT_COUNT - 1)
-    const m = new Matrix4()
-    for (let i = 0, k = 0; i < PLOT_COUNT; i++) {
-      if (i !== LOCAL_PLOT) rest.setMatrixAt(k++, m.makeRotationY(plotAngle(i)).multiply(new Matrix4().makeTranslation(PLOT.bar.x, PLOT.bar.y, PLOT.bar.z)))
+    // The other plots' bars: on their hooks, or with whoever is training there.
+    const empty = buildBarbell(0)
+    for (let i = 1; i < PLOT_COUNT; i++) {
+      const bar = new Mesh(empty, material)
+      const at = plotToHub(i, PLOT.bar.x, PLOT.bar.z)
+      bar.position.set(at.x, PLOT.bar.y, at.z)
+      bar.rotation.y = plotAngle(i)
+      bar.castShadow = true
+      this.neighbours.push({ bar, home: bar.position.clone(), level: 0 })
     }
-    rest.computeBoundingSphere()
 
     // Signs, in plot space.
     const local = new Group()
@@ -118,7 +122,7 @@ export class Gym {
     this.marker.position.set(PLOT.bar.x, 5.3, PLOT.bar.z)
     this.marker.add(title, arrow)
     local.add(tilt, floor, this.marker)
-    scene.add(this.bar, rest, local)
+    scene.add(this.bar, ...this.neighbours.map((n) => n.bar), local)
 
     this.drawFloor()
     this.drawBoard()
@@ -158,6 +162,18 @@ export class Gym {
   }
 
   openUpgrades: () => void = () => {}
+
+  // weight = their training weights; training = how high their press is and where they stand.
+  neighbour(plot: number, weight: number, training?: { press: number; at: Vector3 }): void {
+    const n = this.neighbours[plot - 1]
+    const level = plates(weight)
+    if (level !== n.level) {
+      n.level = level
+      n.bar.geometry = buildBarbell(level)
+    }
+    if (training) n.bar.position.set(training.at.x, training.at.y + 1.35 + training.press * 0.75, training.at.z)
+    else n.bar.position.copy(n.home)
+  }
 
   // --- What E does here (interaction.ts) ---------------------------------------
   offer(x: number, z: number): Offer | null {

@@ -2,7 +2,7 @@
 // here may throw when the SDK is missing: a blocked sdk.bloxity.io leaves the
 // game fully playable on the default avatar and keyboard controls.
 // Docs: https://docs.bloxity.io/#html5
-import { GAME_SLUG, GAME_TITLE, SETTINGS, DEV_MODE, coerceSetting } from './config.js'
+import { GAME_SLUG, GAME_TITLE, LEADERBOARDS, SETTINGS, DEV_MODE, coerceSetting } from './config.js'
 
 export function sdk() {
   if (DEV_MODE) return null
@@ -24,6 +24,9 @@ const proportionListeners = new Set()
 const authListeners = new Set()
 const settingListeners = new Set()
 const respawnListeners = new Set()
+const emoteListeners = new Set()
+const chatListeners = new Set()
+const adBreakListeners = new Set()
 const unsubscribers = []
 
 function emit(listeners, ...args) {
@@ -178,10 +181,14 @@ export function init() {
     }
 
     unsubscribers.push(
-      SDK.player.onEvent((event) => {
+      SDK.player.onEvent((event, data) => {
         if (event === 'respawn_request') emit(respawnListeners)
+        else if (event === 'play_emote' && typeof data === 'string') emit(emoteListeners, data)
+        else if (event === 'stop_emote') emit(emoteListeners, '')
+        else if (event === 'pointer_lock_changed' && data === false) document.exitPointerLock?.()
       }),
     )
+    platformFeatures(SDK)
 
     SDK.game.loadingStep('Building the island')
   } catch (err) {
@@ -381,3 +388,106 @@ export function requestFullscreen(on) {
     // Ignore.
   }
 }
+
+// --- Platform features (docs.bloxity.io). All no-ops outside Boxity, nothing throws. -----------
+const safe = (fn, or = null) => {
+  try {
+    return fn() ?? or
+  } catch (err) {
+    console.warn('[bloxity] call failed', err)
+    return or
+  }
+}
+
+function platformFeatures(SDK) {
+  // Boxity draws the emote wheel and walk picker only for games that say they play them.
+  safe(() => SDK.game.registerFeature?.('emotes'))
+  safe(() => SDK.game.registerFeature?.('walks'))
+  safe(() => SDK.leaderboard?.define?.(LEADERBOARDS))
+  // Chat bubbles: subscribing is the opt-in.
+  safe(() => {
+    const off = SDK.chat?.onMessage?.((m) => emit(chatListeners, m))
+    if (typeof off === 'function') unsubscribers.push(off)
+  })
+  // Ad breaks (required): Boxity may start one at any time.
+  safe(() => {
+    for (const off of [SDK.ads?.onBreakStart?.(() => emit(adBreakListeners, true)), SDK.ads?.onBreakEnd?.(() => emit(adBreakListeners, false))]) if (typeof off === 'function') unsubscribers.push(off)
+  })
+  safe(() => SDK.ads?.declareScreens?.({ panel: {}, results: {}, gameplay: {} }))
+}
+
+const listen = (set) => (fn) => {
+  set.add(fn)
+  return () => set.delete(fn)
+}
+export const onEmote = listen(emoteListeners) // fn(emoteId), '' = stop
+export const onChat = listen(chatListeners)
+export const onAdBreak = listen(adBreakListeners) // fn(true) start, fn(false) end
+
+export const environment = () => safe(() => sdk()?.environment?.())
+export const getToken = () => safe(() => sdk()?.auth?.getToken?.(), '')
+
+// --- Looks (avatar/look.js) ----------------------------------------------------------------
+export const characterKit = () => safe(() => (sdk()?.character?.isEnabled?.() === false || typeof sdk()?.character?.dress !== 'function' ? null : sdk().character))
+export const getOutfitKey = () => safe(() => sdk()?.avatar?.getOutfitKey?.(), '')
+export const skinTextureUrlFor = (equipped) => safe(() => sdk()?.avatar?.getSkinTextureUrlFor?.(equipped))
+export async function getCharacterFor(equipped) {
+  try {
+    return (await sdk()?.avatar?.getCharacterFor?.(equipped)) ?? null
+  } catch {
+    return null
+  }
+}
+export const characterAccessoryMatrix = (character, bone) => safe(() => sdk()?.avatar?.characterAccessoryMatrix?.(character, bone))
+export async function getWalkById(id) {
+  if (!id || id === '-1') return null
+  try {
+    return (await sdk()?.avatar?.getWalkById?.(id)) ?? null
+  } catch {
+    return null
+  }
+}
+
+export function chatBubble(THREE, target, message, options) {
+  return safe(() => {
+    const chat = sdk()?.chat
+    if (!chat?.attachBubble || !target) return null
+    return chat.attachBubble(THREE, target, chat.bubbleText ? chat.bubbleText(message) : String(message?.text ?? ''), options)
+  })
+}
+
+// --- Ads, video items, death screen --------------------------------------------------------
+export const adsAvailable = () => !!safe(() => sdk()?.ads?.isAvailable?.(), false)
+export async function showRewarded(placement) {
+  try {
+    return (await sdk()?.ads?.showRewarded?.(placement)) ?? { status: 'disabled' }
+  } catch {
+    return { status: 'error' }
+  }
+}
+export async function watchItem(id) {
+  try {
+    return (await sdk()?.videoRewards?.watchItem?.(id)) ?? { status: 'disabled' }
+  } catch {
+    return { status: 'error' }
+  }
+}
+export async function videoConfig() {
+  try {
+    return (await sdk()?.videoRewards?.getConfig?.()) ?? null
+  } catch {
+    return null
+  }
+}
+let screenShown = ''
+export function adScreen(type) {
+  if (type === screenShown) return
+  screenShown = type
+  safe(() => sdk()?.ads?.screen?.(type))
+}
+// The required death screen; null outside Boxity (respawn at once).
+export const showDeathScreen = () => safe(() => sdk()?.deathScreen?.show?.())
+export const hideDeathScreen = () => safe(() => sdk()?.deathScreen?.hide?.())
+
+export const playerJoined = (name) => name && safe(() => sdk()?.game?.playerJoined?.(name))
+export const playerInRoom = (name) => name && safe(() => sdk()?.game?.playerInRoom?.(name))

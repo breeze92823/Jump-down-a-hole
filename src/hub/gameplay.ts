@@ -19,7 +19,7 @@ import { Hotbar } from './hotbar'
 import type { Hub } from './index'
 import { Interaction } from './interaction'
 import type { Offer } from './interaction'
-import { LOCAL_PLOT, PLOT, STATIONS, groundAt, plotToHub } from './layout'
+import { LOCAL_PLOT, PLOT, PLOT_COUNT, STATIONS, groundAt, plotToHub } from './layout'
 import { Menu } from './menu'
 import type { Diver } from './net'
 import { PetIcons } from './petIcons'
@@ -27,6 +27,9 @@ import { Progress } from './progress'
 import { ProgressHud } from './progressHud'
 import type { Settings } from './quality'
 import { Session } from './session'
+import { installAds } from './ads'
+import { Remotes } from './remotes'
+import { boost } from '../player.js'
 import { HOTBAR_SLOTS, HubState, RARITY, cash, depthText, perSecond, petIncome, petName } from './state'
 
 const STRIDE = 1.9 // m per footstep, half of ANIM.locomotion.strideDistance
@@ -69,6 +72,46 @@ export function createGameplay(scene: Scene, hub: Hub, camera: PerspectiveCamera
   const shopOffer = (x: number, z: number): Offer | null => (Math.hypot(x - SHOP.x, z - SHOP.z) < SHOP_REACH ? { text: 'Shop', enabled: true, x: SHOP.x, y: 1.6, z: SHOP.z, run: () => menu.show('shop') } : null)
   const interaction = new Interaction(state, hotbar, audio, (x, z) => gym.offer(x, z) ?? shopOffer(x, z))
   const holder: Holder = { group: playerGroup, camera, firstPerson: false }
+  // The others in the room. Made after hubThings: they also show down in the shaft.
+  const remotes = new Remotes(scene, state, session.net, hub.setText)
+  view.others = () => remotes.eggs()
+  installAds(session, menu, toast)
+  session.net.onEvents = (e) => {
+    boost.speed = e.knobs.move_speed ?? 1
+    boost.jump = e.knobs.jump_power ?? 1
+    if (e.events.length) toast(`${e.events[0].emoji} ${e.events[0].name}`.trim())
+  }
+  let look: object | null = null // what the others dress this player with
+  let emote = ''
+  let rack: number[] = []
+  function report(): void {
+    const p = player.position
+    const deep = dive.active
+    const flags = (player.grounded ? 1 : 0) | (gym.training ? 2 : 0) | (dive.falling && !dive.knockedOut ? 4 : 0) | (dive.knockedOut ? 8 : 0) | (state.heldEgg && !dive.active ? 16 : 0)
+    const r = (n: number): number => Math.round(n * 100) / 100
+    session.net.tell('move', {
+      x: r(p.x), y: r(p.y), z: r(p.z), yaw: r(player.facing), speed: r(gym.walkSpeed || Math.hypot(player.velocity.x, player.velocity.z)), vy: r(player.velocity.y),
+      flags, layer: deep ? dive.layer : 0, egg: (deep ? dive.run?.egg?.id : state.heldEgg?.id) ?? '', emote,
+    })
+    if (look) session.net.tell('look', look)
+    session.net.tell('base', state.plotReport())
+  }
+  // The rack signs and barbells of the other plots.
+  function neighbours(): void {
+    const training = remotes.training()
+    for (let i = 1; i < PLOT_COUNT; i++) {
+      const weight = state.other(i)?.t ?? 0
+      gym.neighbour(i, weight, training.get(i))
+      if (rack[i] === weight) continue
+      rack[i] = weight
+      const now = progress.weightAt(weight)
+      const next = progress.weightAt(weight + 1)
+      hub.setText(`p${i}.rack0`, `Weight: ${now.lbs.toLocaleString('en-US')}lbs > ${next.lbs.toLocaleString('en-US')}lbs`)
+      hub.setText(`p${i}.rack1`, cash(next.price))
+      hub.setText(`p${i}.rack2`, `${next.hp.toLocaleString('en-US')} HP/REP`)
+    }
+  }
+  let sendIn = 0
 
   const page = (id: Parameters<Menu['show']>[0]) => () => !dive.active && !diveHud.open && !gym.training && menu.toggle(id)
   for (let i = 0; i < HOTBAR_SLOTS; i++) onKey(`Digit${i + 1}`, () => hotbar.pick(i))
@@ -194,6 +237,8 @@ export function createGameplay(scene: Scene, hub: Hub, camera: PerspectiveCamera
   }
 
   const divers: Diver[] = []
+  // What is on screen, for Boxity's screen ads.
+  const screen = (): string => (diveHud.open ? 'results' : menu.open ? 'panel' : 'gameplay')
   let headsIn = 0
   let shadows = true
   return {
@@ -205,6 +250,14 @@ export function createGameplay(scene: Scene, hub: Hub, camera: PerspectiveCamera
     dive,
     audio,
     hud: hotbar.root,
+    remotes,
+    screen,
+    setLook(next: object): void {
+      look = next
+    },
+    setEmote(id: string): void {
+      emote = id
+    },
     pose(): { carrying: boolean; lift: typeof gym.lift; walkSpeed: number; diving: boolean; limp: boolean; steep: number; scale: number } {
       return { carrying: !!state.heldEgg && !dive.active, lift: gym.lift, walkSpeed: gym.walkSpeed, diving: dive.falling && !dive.knockedOut, limp: dive.knockedOut, steep: dive.steep, scale: dive.scale }
     },
@@ -252,6 +305,12 @@ export function createGameplay(scene: Scene, hub: Hub, camera: PerspectiveCamera
       view.wildLayer = dive.layer
       view.wild = near && p.y > -1 && !dive.active ? [] : dive.world.eggs
       view.carried = dive.active ? (dive.run?.egg ?? null) : null
+      if ((sendIn -= real) <= 0) {
+        sendIn = 1 / 12
+        report()
+      }
+      remotes.update(dt, dive.layer)
+      neighbours()
       view.update(dt, now, holder)
       effects.beginBlobs()
       if (!shadows) {

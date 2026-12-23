@@ -34,7 +34,8 @@ export class PetHerd {
   readonly pets: PetView[] = []
   private group = new Group() // hidden as a whole while the player is deep down
 
-  constructor(scene: Scene, private material: Material, private onLand: (x: number, z: number, power: number, first: boolean) => void) {
+  constructor(scene: Scene, private material: Material, private onLand: (x: number, z: number, power: number, first: boolean) => void, turn = 0) {
+    this.group.rotation.y = turn // plot space, turned to that plot
     scene.add(this.group)
   }
 

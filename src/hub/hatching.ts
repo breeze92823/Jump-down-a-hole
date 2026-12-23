@@ -6,7 +6,7 @@ import type { HubAudio } from './audio'
 import { Billboards } from './billboards'
 import { EGG_HEIGHT, EggPool } from './eggs'
 import type { Effects } from './effects'
-import { PLOT, PLOT_COUNT, STATION, STATIONS, plotToHub } from './layout'
+import { PLOT, PLOT_COUNT, STATION, STATIONS, plotAngle, plotToHub } from './layout'
 import { PetHerd } from './pets'
 import { EGG_KINDS, eggId, eggKind, petKind } from '../hole/catalog'
 import { freeMoney } from '../hole/game'
@@ -119,7 +119,7 @@ export interface Holder {
 }
 
 export class HatchingView {
-  readonly eggs = new EggPool(36)
+  readonly eggs = new EggPool(96)
   wildLayer = 0 // whose eggs lie in the shaft
   // Set by gameplay.ts: the eggs in the shaft and the one on the player's back.
   wild: readonly WildEgg[] = []
@@ -132,6 +132,9 @@ export class HatchingView {
   private views: EggView[] = []
   private text: Billboards
   readonly herd: PetHerd
+  private neighbours: PetHerd[] = [] // the other plots' pens, index = plot - 1
+  // Eggs the other players hold or carry (remotes.ts).
+  others: () => Iterable<{ id: EggId; at: Vector3; carried: boolean }> = () => []
   private plates: ReturnType<Effects['addGlow']>[][] = []
   private hand = new Vector3()
   private handEgg: EggId | null = null
@@ -157,7 +160,7 @@ export class HatchingView {
     const { map, rows, namePet, amount } = textAtlas()
     this.namePet = namePet
     this.amount = amount
-    this.text = new Billboards(CAPTIONS.length * PLOT_COUNT + 16, map, COLS, rows)
+    this.text = new Billboards(CAPTIONS.length * PLOT_COUNT + STATIONS.length * PLOT_COUNT + PET_CELLS, map, COLS, rows)
     scene.add(this.eggs.mesh, this.text.mesh)
     this.herd = new PetHerd(scene, material, (x, z, power) => {
       fx.dust(x, 0.05, z, 8, 0.8)
@@ -165,6 +168,7 @@ export class HatchingView {
       this.heard('pet', x, z, 0.8, 1.2 - power * 0.12)
     })
 
+    for (let i = 1; i < PLOT_COUNT; i++) this.neighbours.push(new PetHerd(scene, material, () => {}, plotAngle(i)))
     for (let i = 0; i < PLOT_COUNT; i++) {
       this.plates.push(
         STATIONS.map((s) => {
@@ -190,6 +194,29 @@ export class HatchingView {
       else if (e.type === 'pets') this.herdOld = true
       else if (e.type === 'loaded') this.restore()
       else if (e.type === 'stations') this.stationSigns()
+      else if (e.type === 'gone') this.clear(e.plot, e.station)
+      else if (e.type === 'plot') this.neighbour(e.plot)
+    })
+  }
+
+  private clear(plot: number, station: number): void {
+    const i = this.views.findIndex((v) => v.plot === plot && v.station === station)
+    if (i < 0) return
+    const [v] = this.views.splice(i, 1)
+    if (v.body) world.removeRigidBody(v.body)
+    this.fx.burst(v.at.x, v.at.y + 0.7, v.at.z, RARITY[eggKind(v.egg).rarity].color, 1)
+  }
+
+  // Another player's pets, station signs and plates.
+  private neighbour(plot: number): void {
+    const other = this.state.other(plot)
+    const herd = this.neighbours[plot - 1]
+    const pets = other?.pets ?? []
+    for (const v of [...herd.pets]) if (!pets.some((p) => p.n === v.pet.n && p.id === v.pet.id && p.stars === v.pet.stars)) herd.remove(v.pet)
+    for (const p of pets) if (!herd.pets.some((v) => v.pet.n === p.n)) herd.spawn(p, null)
+    STATIONS.forEach((s) => {
+      const access = this.state.access(plot, s.id)
+      this.setText(`p${plot}.station${s.id}`, access === 'open' ? (this.state.incubation(plot, s.id) ? 'HATCHING' : 'EMPTY') : access === 'buyable' ? '25 WINS' : 'LOCKED')
     })
   }
 
@@ -202,7 +229,7 @@ export class HatchingView {
     const s = STATIONS[station]
     const p = plotToHub(plot, s.x, s.z)
     this.views.push({
-      plot, station, egg, phase: 'toss', t: 0, at: new Vector3(p.x, REST_Y, p.z), from: this.hand.clone(), y: 0, body: null, landed: false,
+      plot, station, egg, phase: 'toss', t: 0, at: new Vector3(p.x, REST_Y, p.z), from: plot === this.state.localPlot ? this.hand.clone() : new Vector3(p.x, REST_Y + 1.6, p.z), y: 0, body: null, landed: false,
       crack: 0, stage: 0, squash: 0, squashV: 0, wave: 0, side: 1, moteIn: 0,
     })
     if (plot === this.state.localPlot) this.setText(`station${station}`, 'HATCHING')
@@ -323,12 +350,17 @@ export class HatchingView {
     this.text.begin()
     this.held(dt, holder)
     this.inTheHole(holder)
+    for (const e of this.others()) {
+      this.q.identity()
+      this.eggs.add(e.id, e.at, this.q, this.scale.setScalar(0.5), 0, 0)
+    }
     for (const v of this.views) this.egg(v, dt, now)
     this.eggs.commit()
     this.updatePlates(now)
 
     this.gather(dt)
     this.herd.update(dt)
+    for (const h of this.neighbours) h.update(dt)
     for (const c of this.captions) {
       const d = Math.hypot(c.x - this.listenX, c.z - this.listenZ)
       const y = c.y + Math.sin(this.time * 1.8 + c.x) * 0.04
@@ -472,9 +504,12 @@ export class HatchingView {
   private updatePlates(now: number): void {
     for (let i = 0; i < PLOT_COUNT; i++) {
       for (let k = 0; k < STATIONS.length; k++) {
-        if (this.state.access(i, k) !== 'open') continue
-        const inc = this.state.incubation(i, k)
         const g = this.plates[i][k]
+        if (this.state.access(i, k) !== 'open') {
+          g.strength = 0
+          continue
+        }
+        const inc = this.state.incubation(i, k)
         if (inc) {
           const p = clamp((now - inc.placedAt) / (inc.hatchAt - inc.placedAt), 0, 1)
           const { color, power } = RARITY[eggKind(inc.egg).rarity]

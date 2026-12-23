@@ -23,6 +23,7 @@ import { DRAFT, FIELD, PORTAL_RADIUS, RING_RADIUS, THORN, VINE_LENGTH, WEDGES } 
 import type { LayerLook } from './layer'
 import { Loot } from './loot'
 import { HoleMusic } from './music'
+import { hideDeathScreen, showDeathScreen } from '../bloxity.js'
 import { RUN, Run } from './run'
 import { SECTION } from './sections'
 import { LAYER_LOOKS } from './themes'
@@ -35,6 +36,7 @@ const RAD = Math.PI / 180
 const UP = new Vector3(0, 1, 0)
 const START = 1.5 // m below the rim that counts as having jumped in
 const BODY = 0.9 // m from the feet to the middle of the body
+const DEATH_MOST = 20 // s: the death screen never holds a player longer
 const KNOCKOUT = 1.05 // s from running out of health to the results
 const CLEARED = 2.4 // s to enjoy the end of the layer
 const FADE = 0.28 // s, matches .fade in hud.css
@@ -72,6 +74,7 @@ interface Trip {
 export class Dive {
   phase: Phase = 'idle'
   abyss = 0 // 0..1, how much the depths have closed in
+  private death: { respawn(): boolean } | null = null
   timeScale = 1 // below 1 for the instant after a hard hit
   readonly dark = new Color()
   world!: ShaftWorld
@@ -1155,6 +1158,7 @@ export class Dive {
     }
     this.phase = 'out'
     this.t = 0
+    this.death = showDeathScreen()
     this.swing = this.trip = null
     player.held = true
     this.fx.burst(p.x, p.y + BODY, p.z, '#ff5a4d', 1.8)
@@ -1165,7 +1169,12 @@ export class Dive {
     const p = player.position
     place(p.x, p.y + 1.5 * Math.exp(-this.t * 3) * dt, p.z)
     if (this.t > KNOCKOUT - FADE) this.hud.fade(true)
-    if (this.t > KNOCKOUT) this.finish(true)
+    if (this.t <= KNOCKOUT) return
+    // Boxity's countdown first (there is an ad break in it); never stuck on it, though.
+    if (this.death && this.t < DEATH_MOST && !this.death.respawn()) return
+    this.death = null
+    hideDeathScreen()
+    this.finish(true)
   }
 
   private clear(): void {

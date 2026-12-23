@@ -1,5 +1,5 @@
 import { Clock, Group, NoToneMapping, PCFSoftShadowMap, PerspectiveCamera, Scene, SRGBColorSpace, WebGLRenderer } from 'three'
-import { CAMERA, graphicsPreset } from './config.js'
+import { CAMERA, PHYSICS, graphicsPreset } from './config.js'
 import * as bloxity from './bloxity.js'
 import { inputState, install as installInput, onKey } from './input.js'
 import { installTouch } from './touch.js'
@@ -15,8 +15,11 @@ import { Quality, deviceTier } from './hub/quality.ts'
 import { DebugOverlay } from './hub/debug.ts'
 import { createPostFx } from './postfx.js'
 import { setNeonBloom } from './propkit.js'
-import { buildDefaultCharacter, loadBaseCharacter } from './avatar/character.js'
-import { applyProportions, attachEquippedAccessories } from './avatar/loader.js'
+import * as THREE from 'three'
+import { buildDefaultCharacter } from './avatar/character.js'
+import { buildLook } from './avatar/look.js'
+import { ClipPlayer, loadEmotes } from './avatar/emotes.js'
+import { applyProportions } from './avatar/loader.js'
 import { disposeAnimator, makeAnimator } from './avatar/animator.js'
 
 // Boot order: Bloxity SDK -> renderer -> Rapier (async wasm) -> hub + sky + lighting,
@@ -34,6 +37,8 @@ function applySetting(key, value) {
   else if (key === 'fullscreen') bloxity.requestFullscreen(value)
   else if (key === 'graphics_quality') quality?.setPreference(value)
   else if (key === 'show_fps') debug?.show(value)
+  else if (key === 'master_volume') gameplay?.audio.setVolume(value / 100)
+  else if (key === 'music_volume') gameplay?.audio.setMusicVolume(value / 100)
 }
 
 // Called by quality.ts, at start and whenever the measured frame rate asks for a change.
@@ -112,6 +117,11 @@ let avatar = null
 let animator = null
 let generation = 0
 let avatarReady = false
+let dressed = null // the look being worn: { root, dispose() }
+let emotes = null // ClipPlayers on the current rig
+let walker = null
+let walkClip = null
+let emoteId = ''
 
 function setAvatar(next) {
   if (avatar) playerGroup.remove(avatar)
@@ -119,22 +129,32 @@ function setAvatar(next) {
   avatar = next
   playerGroup.add(avatar)
   gameplay.setRig(avatar.nodes) // before the animator poses it
+  emotes = new ClipPlayer(avatar) // both remember the bind pose, so before it too
+  walker = new ClipPlayer(avatar)
   animator = makeAnimator(avatar)
 }
 
 setAvatar(buildDefaultCharacter()) // visible immediately; replaced once the rig loads
 
+// What the others dress their copy of this player with.
+function myLook() {
+  return { k: bloxity.getOutfitKey(), e: bloxity.getEquippedAvatar(), p: bloxity.getProportions() }
+}
+
 async function loadAvatar() {
   // The SDK fires twice per change (optimistic + confirmed); only the newest load may land.
   const mine = ++generation
   try {
-    const group = await loadBaseCharacter()
-    if (mine !== generation) return
-    const equipped = bloxity.authState.user ? bloxity.getEquippedAvatar() : null
-    await attachEquippedAccessories(group, equipped, { skinTextureUrl: bloxity.getSkinTextureUrl() })
-    if (mine !== generation) return
-    applyProportions(group, bloxity.authState.user ? bloxity.getProportions() : null)
-    setAvatar(group)
+    const look = myLook()
+    gameplay.setLook(look)
+    bloxity.getWalkById(look.e?.walkId).then((walk) => mine === generation && (walkClip = walk?.clip ?? null))
+    const next = await buildLook(look)
+    if (mine !== generation) return next.dispose()
+    dressed?.dispose()
+    dressed = next
+    setAvatar(next.root)
+  } catch (err) {
+    console.warn('[main] avatar failed', err)
   } finally {
     if (mine === generation) avatarReady = true
   }
@@ -149,8 +169,32 @@ bloxity.subscribeAuth((s) => {
   }
 })
 bloxity.onAvatarChanged(loadAvatar)
-bloxity.onProportionsChanged(() => applyProportions(avatar, bloxity.getProportions()))
+bloxity.onProportionsChanged(() => {
+  gameplay.setLook(myLook())
+  if (!dressed?.custom) applyProportions(avatar, bloxity.getProportions())
+})
 bloxity.onRespawnRequest(respawn)
+
+// --- Emotes, chat bubbles, ad breaks ----------------------------------------------
+bloxity.onEmote(async (id) => {
+  emoteId = id
+  if (!id) return emotes.stop()
+  const clip = (await loadEmotes()).get(id)
+  if (clip && emoteId === id) emotes.play(clip)
+})
+bloxity.onChat((m) => {
+  if (m?.isLocalPlayer) bloxity.chatBubble(THREE, playerGroup, m, { height: 2.6 })
+  else gameplay.remotes.bubble(m)
+})
+let adBreak = false
+bloxity.onAdBreak((on) => {
+  adBreak = on
+  gameplay.audio.hold(on)
+  if (on) {
+    inputState.move.x = inputState.move.z = 0
+    document.exitPointerLock?.()
+  }
+})
 
 // --- Modes + keys --------------------------------------------------------------
 onModeChanged((mode) => {
@@ -182,7 +226,7 @@ renderer.setAnimationLoop(() => {
   // Test bots run many exact steps per picture; the rules' clock goes along.
   for (let i = 1; i < speed && !paused; i++) step(1 / 60)
   if (speed > 1) gameplay.session.skew += (speed - 1) * (1000 / 60)
-  const dt = paused ? 0 : Math.min(elapsed, 0.1) // clamp huge frames (tab switch, breakpoint)
+  const dt = paused || adBreak ? 0 : Math.min(elapsed, 0.1) // clamp huge frames (tab switch, breakpoint)
   step(dt)
   postfx.render()
   debug.update(dt)
@@ -195,6 +239,7 @@ renderer.setAnimationLoop(() => {
       bloxity.notifyFirstFrame()
     }
   }
+  bloxity.adScreen(gameplay.screen())
 })
 
 function step(dt) {
@@ -213,12 +258,24 @@ function step(dt) {
   animator.diving = pose.diving
   animator.limp = pose.limp
   animator.steep = pose.steep
+  const speed = pose.walkSpeed || Math.hypot(player.velocity.x, player.velocity.z)
   animator.update(scaled, {
     grounded: player.grounded,
-    speed: pose.walkSpeed || Math.hypot(player.velocity.x, player.velocity.z),
+    speed,
     verticalVelocity: player.velocity.y,
     turn: 0,
   })
+  // The bought walk replaces the walk only; sprint, jump and fall stay the game's own.
+  const free = player.grounded && !pose.diving && !pose.lift
+  if (walkClip && free && speed > 0.6 && speed <= PHYSICS.walkSpeed + 0.5) walker.play(walkClip)
+  else walker.stop()
+  walker.update(scaled, speed / PHYSICS.walkSpeed)
+  if (emoteId && (!free || speed > 0.6)) {
+    emoteId = ''
+    emotes.stop()
+  }
+  emotes.update(scaled)
+  gameplay.setEmote(emoteId)
 
   updateCamera(camera, dt)
   gameplay.update(scaled, dt)

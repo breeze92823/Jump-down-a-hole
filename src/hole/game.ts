@@ -1,4 +1,4 @@
-import { CONTENT, EGGS, FARM, LAYERS, PET_RULES, TOUGHNESS, WINS_SHOP, WORLDS } from './balance'
+import { AD_REWARD, CONTENT, EGGS, FARM, LAYERS, PET_RULES, TOUGHNESS, WINS_SHOP, WORLDS } from './balance'
 import type { Line } from './balance'
 import { HELP_TEXT, RIG_HELP, challengesOf, discoveriesIn, eggId, eggKind, isEgg, isLevel, isPet, petKind, slotsOf } from './catalog'
 import type { EggId, Feat, Help, PetId, Tally } from './catalog'
@@ -99,6 +99,7 @@ export type Command =
   | { do: 'hatch'; station: number }
   | { do: 'collect' }
   | { do: 'free' }
+  | { do: 'bonus'; crate?: boolean } // a rewarded ad was watched; the server only takes it after verifying one
   | { do: 'egg' }
   | { do: 'item'; i: number }
   | { do: 'tool'; world: number } // buys it, or takes it in the hand
@@ -416,6 +417,12 @@ export class Game {
         settle()
         const amount = freeMoney(s.layer)
         s.free = at + FREE_MS
+        s.money += amount
+        this.emit({ type: 'free', amount })
+        return null
+      }
+      case 'bonus': {
+        const amount = freeMoney(s.layer) * (c.crate ? AD_REWARD.crate : AD_REWARD.video)
         s.money += amount
         this.emit({ type: 'free', amount })
         return null

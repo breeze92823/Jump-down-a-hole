@@ -34,6 +34,11 @@ export const AVATAR_SLOTS = [
   { key: 'neckId', kind: 'item', attach: 'Spine2', at: [0, 0.6, 0] },
   { key: 'chestId', kind: 'item', attach: 'Spine2', at: [0, -0.6, 0] },
   { key: 'waistId', kind: 'item', attach: 'Spine1', at: [0, 0, 0] },
+  // Worn in pairs or held: on the leaf bones, placed against their rest pose (loader.js).
+  { key: 'handId', kind: 'leaf', type: 'hand', attach: 'ArmL2_leaf', mirror: 'ArmR2_leaf' },
+  { key: 'shoesId', kind: 'leaf', type: 'shoes', attach: 'LegL2_leaf', mirror: 'LegR2_leaf' },
+  { key: 'heldLId', kind: 'leaf', type: 'held', attach: 'ArmL2_leaf' },
+  { key: 'heldRId', kind: 'leaf', type: 'held', folder: 'held-r', attach: 'ArmR2_leaf' },
 ]
 
 export function partUrl(slot, id) {
@@ -43,7 +48,7 @@ export function partUrl(slot, id) {
 
 export function itemUrls(slot, id) {
   return {
-    mesh: `${AVATAR_CDN}/items/${slot.type}/${id}.obj`,
+    mesh: `${AVATAR_CDN}/items/${slot.folder ?? slot.type}/${id}.obj`,
     texture: `${AVATAR_CDN}/textures/${slot.type}/${id}.png`,
   }
 }

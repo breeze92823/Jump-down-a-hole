@@ -26,6 +26,9 @@ export const player = {
   held: false, // true = the game places the player (gym, end of a dive): no input, no gravity
 }
 
+// Live events (the server's `events`) may turn these up for a while, in the Hub.
+export const boost = { speed: 1, jump: 1 }
+
 const HALF = PLAYER_DIMS.height / 2 // capsule centre above the feet
 const prev = { x: 0, y: 0, z: 0 }
 const desired = { x: 0, y: 0, z: 0 }
@@ -139,7 +142,7 @@ function step(dt) {
   const scale = len > 1 ? 1 / len : 1
   const wishX = (fwdX * mv.z + rightX * mv.x) * scale
   const wishZ = (fwdZ * mv.z + rightZ * mv.x) * scale
-  const speed = inputState.sprint ? PHYSICS.sprintSpeed : PHYSICS.walkSpeed
+  const speed = (inputState.sprint ? PHYSICS.sprintSpeed : PHYSICS.walkSpeed) * (player.shaft ? 1 : boost.speed)
 
   const shaft = player.shaft
   if (!shaft || player.grounded) {
@@ -158,7 +161,7 @@ function step(dt) {
   sinceGrounded = player.grounded ? 0 : sinceGrounded + dt
   let jumped = false
   if (jumpQueued > 0 && sinceGrounded <= PHYSICS.coyoteTime) {
-    player.velocity.y = PHYSICS.jumpSpeed
+    player.velocity.y = PHYSICS.jumpSpeed * (player.shaft ? 1 : boost.jump)
     jumpQueued = 0
     sinceGrounded = PHYSICS.coyoteTime + 1
     jumped = true

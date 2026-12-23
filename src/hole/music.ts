@@ -153,7 +153,8 @@ export class HoleMusic {
     if (mine !== this.at) return
     for (const old of this.playing.splice(0)) old.stop(ctx.currentTime + 0.05)
     const at = ctx.currentTime + 0.05
-    const [a, b] = [this.loop(calm, out, at), this.loop(rush, out, at)]
+    const tunes = this.audio.music ?? out
+    const [a, b] = [this.loop(calm, tunes, at), this.loop(rush, tunes, at)]
     this.calm = a.gain
     this.rush = b.gain
     this.playing.push(a.source, b.source)

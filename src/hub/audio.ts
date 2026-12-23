@@ -126,6 +126,10 @@ const SLICE = 3 // ms of sound-making at a time
 
 export class HubAudio {
   muted = readMuted()
+  private volume = 0.8 // the portal's master_volume
+  private musicVolume = 0.8
+  private held = false // an ad break is running
+  music: GainNode | null = null // the Hole's tunes go in here
   private ctx: AudioContext | null = null
   private master: GainNode | null = null
   private buffers = new Map<SoundId, AudioBuffer>()
@@ -154,8 +158,11 @@ export class HubAudio {
       // A little more buffer: a busy phone then drops frames, not sound.
       this.ctx = new AudioContext({ latencyHint: this.voices <= VOICES.Low ? 'playback' : 'balanced' })
       this.master = this.ctx.createGain()
-      this.master.gain.value = this.muted ? 0 : 0.7
+      this.master.gain.value = this.level()
       this.master.connect(outputChain(this.ctx).input)
+      this.music = this.ctx.createGain()
+      this.music.gain.value = this.musicVolume / 0.8
+      this.music.connect(this.master)
       this.startAmbience()
       this.onStart?.(this.ctx, this.master)
     } catch (err) {
@@ -270,7 +277,26 @@ export class HubAudio {
     } catch {
       // Storage can be blocked in an embedded frame.
     }
-    if (this.ctx && this.master) this.master.gain.setTargetAtTime(this.muted ? 0 : 0.7, this.ctx.currentTime, 0.03)
+    this.apply()
     return this.muted
+  }
+
+  private level(): number {
+    return this.muted || this.held ? 0 : 0.7 * (this.volume / 0.8)
+  }
+  private apply(): void {
+    if (this.ctx && this.master) this.master.gain.setTargetAtTime(this.level(), this.ctx.currentTime, 0.03)
+  }
+  setVolume(v: number): void {
+    this.volume = v
+    this.apply()
+  }
+  setMusicVolume(v: number): void {
+    this.musicVolume = v
+    if (this.ctx && this.music) this.music.gain.setTargetAtTime(v / 0.8, this.ctx.currentTime, 0.03)
+  }
+  hold(on: boolean): void {
+    this.held = on
+    this.apply()
   }
 }

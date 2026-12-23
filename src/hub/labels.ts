@@ -13,10 +13,10 @@ interface Label {
   matrix: Matrix4
 }
 
-const COLS = 4
+const COLS = 4 // 512 px cells
 const CELL_W = 512
 const CELL_H = 128
-export const PLOT_NAMES = ['YOUR PLOT', 'PLOT 2', 'PLOT 3', 'PLOT 4', 'PLOT 5', 'PLOT 6']
+export const PLOT_NAMES = ['YOUR PLOT', 'EMPTY PLOT', 'EMPTY PLOT', 'EMPTY PLOT', 'EMPTY PLOT', 'EMPTY PLOT']
 
 const at = (x: number, y: number, z: number, ry = 0, rx = 0): Matrix4 => new Matrix4().makeTranslation(x, y, z).multiply(new Matrix4().makeRotationY(ry)).multiply(new Matrix4().makeRotationX(rx))
 const HOLEWARD = Math.PI // a plane turned to face -z
@@ -27,7 +27,7 @@ function collect(): Label[] {
   for (let i = 0; i < PLOT_COUNT; i++) {
     const turn = new Matrix4().makeRotationY(plotAngle(i))
     const add = (text: string, color: string, height: number, m: Matrix4, id?: string): void => {
-      out.push({ text, color, height, matrix: turn.clone().multiply(m), id: i === LOCAL_PLOT ? id : undefined })
+      out.push({ text, color, height, matrix: turn.clone().multiply(m), id: id && (i === LOCAL_PLOT ? id : `p${i}.${id}`) })
     }
     for (const s of STATIONS) {
       const text = s.start === 'open' ? 'EMPTY' : s.start === 'buyable' ? '25 WINS' : 'LOCKED'
@@ -39,16 +39,16 @@ function collect(): Label[] {
     const rackZ = (PLOT.rack.z0 + PLOT.rack.z1) / 2
     // The local rack's sign changes with the weight, so gym.ts draws it.
     if (i !== LOCAL_PLOT) {
-      add('$300', '#2b3040', 0.55, at(PLOT.rack.x0 - 0.12, 4.05, rackZ, -Math.PI / 2))
-      add('Weight: 10lbs > 20lbs', '#d8d9e6', 0.42, at(PLOT.rack.x0 - 0.06, 4.62, rackZ, -Math.PI / 2))
-      add('2 HP/REP', white, 0.45, at(PLOT.rack.x0 - 0.09, 3.4, rackZ, -Math.PI / 2))
+      add('$300', '#2b3040', 0.55, at(PLOT.rack.x0 - 0.12, 4.05, rackZ, -Math.PI / 2), 'rack1')
+      add('Weight: 10lbs > 20lbs', '#d8d9e6', 0.42, at(PLOT.rack.x0 - 0.06, 4.62, rackZ, -Math.PI / 2), 'rack0')
+      add('2 HP/REP', white, 0.45, at(PLOT.rack.x0 - 0.09, 3.4, rackZ, -Math.PI / 2), 'rack2')
     }
     add('FARM 0/4', '#e8c79a', 0.55, at(0, 1.75, PLOT.farmSign.z - 0.19, HOLEWARD, FARM_SIGN_TILT), 'farm')
     add('$0/s', '#a6f25a', 0.48, at(0, 1.2, PLOT.farmSign.z - 0.2, HOLEWARD, FARM_SIGN_TILT), 'rate')
     const { a, b } = PLOT.nameSign
     for (const [side, ry] of [[-1, nameSignYaw + Math.PI], [1, nameSignYaw]]) {
       const n = { x: Math.sin(nameSignYaw) * side * 0.09, z: Math.cos(nameSignYaw) * side * 0.09 }
-      add(PLOT_NAMES[i], white, 0.55, at((a.x + b.x) / 2 + n.x, 1.8, (a.z + b.z) / 2 + n.z, ry))
+      add(PLOT_NAMES[i], white, 0.55, at((a.x + b.x) / 2 + n.x, 1.8, (a.z + b.z) / 2 + n.z, ry), i === LOCAL_PLOT ? undefined : 'name')
     }
   }
   for (const a of BOARD.angles) {
@@ -108,15 +108,23 @@ export function buildLabels(): { mesh: Mesh; setText(id: string, text: string): 
   const mesh = new Mesh(mergeGeometries(geos), new MeshBasicMaterial({ map, transparent: true, alphaTest: 0.35 }))
   geos.forEach((g) => g.dispose())
   const cells = new Map(labels.filter((l) => l.id).map((l) => [l.id, keys.indexOf(keyOf(l))]))
+  let dirty = false
   return {
     mesh,
     setText(id, text) {
       const i = cells.get(id)
       if (i === undefined) return
-      const [color, , tag] = keys[i].split('|')
-      keys[i] = `${color}|${text}|${tag}`
-      draw()
-      map.needsUpdate = true
+      const [color, old, tag] = keys[i].split('|')
+      const clean = text.replace(/\|/g, '')
+      if (old === clean) return
+      keys[i] = `${color}|${clean}|${tag}`
+      if (dirty) return
+      dirty = true
+      queueMicrotask(() => {
+        dirty = false
+        draw()
+        map.needsUpdate = true
+      })
     },
   }
 }

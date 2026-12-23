@@ -68,11 +68,52 @@ export type HubEvent =
   | { type: 'stations' }
   | { type: 'collected'; amount: number }
   | { type: 'loaded' }
+  | { type: 'plot'; plot: number } // another player's plot changed
+  | { type: 'gone'; plot: number; station: number } // an egg there hatched or left
+
+// What another player's plot holds, as they tell it (net.ts `base`). Times in ms.
+export interface OtherPlot {
+  s: ({ i: EggId; z: number; f: number; u: number } | null)[]
+  o: number // stations open
+  t: number // training weights bought
+  r: number // $/s
+  pets: Pet[]
+}
 
 export class HubState {
   selected = -1 // bag slot, -1 = nothing in hand
   readonly localPlot = LOCAL_PLOT
   private listeners: ((e: HubEvent) => void)[] = []
+  private others = new Map<number, OtherPlot>()
+
+  other(plot: number): OtherPlot | null {
+    return this.others.get(plot) ?? null
+  }
+  setPlot(plot: number, next: OtherPlot | null): void {
+    const before = this.others.get(plot)
+    if (!before && !next) return
+    if (next) this.others.set(plot, next)
+    else this.others.delete(plot)
+    for (let station = 0; station < STATIONS.length; station++) {
+      const a = before?.s[station]
+      const b = next?.s[station]
+      if (a?.f === b?.f && a?.i === b?.i) continue
+      if (a) this.emit({ type: 'gone', plot, station })
+      if (b) this.emit({ type: 'placed', plot, station, egg: b.i })
+    }
+    this.emit({ type: 'plot', plot })
+  }
+  // What this player tells the others about their own plot.
+  plotReport(): OtherPlot {
+    const s = this.save
+    return {
+      s: s.stations.map((c) => c && { i: c.id, z: c.size, f: c.from, u: c.until }),
+      o: stationsOpen(s),
+      t: s.toughness,
+      r: Math.round(this.rate * 100) / 100,
+      pets: this.farm.map((p) => ({ ...p })),
+    }
+  }
 
   constructor(readonly session: Session) {
     session.game.on((e) => {
@@ -147,7 +188,10 @@ export class HubState {
   }
 
   access(plot: number, station: number): StationStart {
-    if (plot !== LOCAL_PLOT) return STATIONS[station].start
+    if (plot !== LOCAL_PLOT) {
+      const other = this.others.get(plot)
+      return other ? (station < other.o ? 'open' : 'locked') : STATIONS[station].start
+    }
     const open = stationsOpen(this.save)
     return station < open ? 'open' : station === open ? 'buyable' : 'locked'
   }
@@ -157,8 +201,12 @@ export class HubState {
     return i < 0 ? null : { i, ...WINS_SHOP[i] }
   }
   incubation(plot: number, station: number): Incubation | null {
-    const inc = plot === LOCAL_PLOT ? this.save.stations[station] : null
-    return inc && { egg: inc.id, size: inc.size, placedAt: inc.from / 1000, hatchAt: inc.until / 1000 }
+    if (plot === LOCAL_PLOT) {
+      const inc = this.save.stations[station]
+      return inc && { egg: inc.id, size: inc.size, placedAt: inc.from / 1000, hatchAt: inc.until / 1000 }
+    }
+    const inc = this.others.get(plot)?.s[station]
+    return inc ? { egg: inc.i, size: inc.z, placedAt: inc.f / 1000, hatchAt: inc.u / 1000 } : null
   }
   check(plot: number, station: number): PlaceCheck {
     if (plot !== LOCAL_PLOT) return 'not-yours'

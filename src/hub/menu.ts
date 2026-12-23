@@ -151,7 +151,14 @@ export class Menu {
   }
 
   // --- What a button does -----------------------------------------------------------
+  // Rewarded ads and video items (main wiring in ads.ts).
+  ads: { available: boolean; reward: number; crate: number; video: { n: number; of: number } | null; busy: boolean; watch(kind: 'money' | 'crate'): void } | null = null
+  refreshSoon(): void {
+    this.old = true
+  }
+
   private act(what: string, arg: string, button: HTMLElement): void {
+    if (what === 'ad') return this.ads?.watch(arg as 'money' | 'crate')
     const { session } = this.progress
     const n = Number(arg)
     let no: string | null = null
@@ -353,6 +360,13 @@ export class Menu {
       if (itemOnSale(s, i)) rows.push(this.row(svg('M7 3h10v7a5 5 0 0 1-10 0zM12 15v4M8 21h8'), name, text || (name.startsWith('Hatching') ? 'Hatch one more egg at a time' : name.startsWith('Pet slot') ? 'One more pet in your team' : 'One more pet out on an egg hunt'), this.buy('item', i, it.wins, true)))
       else if (soon-- > 0) rows.push(this.row(svg('M7 3h10v7a5 5 0 0 1-10 0zM12 15v4M8 21h8'), name, `On sale from layer ${it.fromLayer} on`, this.buy('', '', null, true, 'SOON')))
     })
+    const ads = this.ads
+    if (ads?.available) {
+      const film = svg('M4 6h16v12H4zM10 9l5 3-5 3z')
+      const watch = (kind: string, label: string): string => `<button type="button" data-do="ad" data-arg="${kind}"${ads.busy ? ' disabled' : ''}>${label}</button>`
+      if (ads.video) rows.unshift(this.row(film, 'Cash Crate', `${cash(ads.crate)} after ${ads.video.of} videos (${ads.video.n}/${ads.video.of})`, watch('crate', 'WATCH')))
+      rows.unshift(this.row(film, 'Free money', `Watch a video, get ${cash(ads.reward)}`, watch('money', 'WATCH AD')))
+    }
     return `<p class="hint">Wins come from new depths, perfect landings, challenges, discoveries and bosses.</p><div class="rows">${rows.join('')}</div>`
   }
 
