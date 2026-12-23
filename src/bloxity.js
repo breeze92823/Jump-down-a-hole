@@ -292,8 +292,10 @@ export function canResolveServer() {
 }
 // { endpoint, relayRoomId }: relayRoomId is the matchmaker relay pinning the pod (the endpoint is
 // {playUrl}/v1/ws/<relayRoomId>). Rejects (net.js retries with backoff) when the matchmaker can't answer.
-export async function resolveServerEndpoint(userId) {
-  const { endpoint, roomId, cold } = await sdk().net.resolveEndpoint(GAME_SLUG, userId ? { userId } : undefined)
+// No options: the SDK already asks as the signed-in user (or this page's guest id), and an explicit
+// userId would skip its early seat request; a party ticket goes with the request either way.
+export async function resolveServerEndpoint() {
+  const { endpoint, roomId, cold } = await sdk().net.resolveEndpoint(GAME_SLUG)
   if (cold) console.info('[net] waking up a server...')
   return { endpoint, relayRoomId: roomId }
 }
@@ -327,6 +329,21 @@ export async function locateRoom(id) {
   const rooms = res.ok ? (await res.json())?.rooms ?? [] : []
   const r = rooms.find((r) => r.colyseusRoomId === roomId && !r.locked && r.players < r.maxPlayers)
   return r ? { endpoint: r.joinUrl, roomId: r.colyseusRoomId, relayRoomId: r.relayRoomId } : null
+}
+
+// The matchmaker directory's "<relayRoomId>~<colyseusRoomId>" for a room, the same for every player
+// in it. '' while the room is not listed yet (the list fills every ~2 s).
+export async function canonicalRoomKey(colyseusRoomId) {
+  try {
+    const playUrl = sdk()?.environment?.()?.playUrl
+    if (!playUrl || !colyseusRoomId) return ''
+    const res = await fetch(`${playUrl.replace(/\/$/, '')}/v1/dir/${encodeURIComponent(GAME_SLUG)}/list`)
+    if (!res.ok) return ''
+    const r = ((await res.json())?.rooms ?? []).find((x) => x.colyseusRoomId === colyseusRoomId)
+    return r?.relayRoomId ? `${r.relayRoomId}~${colyseusRoomId}` : ''
+  } catch {
+    return ''
+  }
 }
 
 // Reports the room this player is in ('' = not in a joinable room), so the portal's friend invites

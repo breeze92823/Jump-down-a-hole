@@ -67,6 +67,9 @@ export class Net {
   private devToken = ''
   private told = -2
   private sent: Record<string, string> = {} // what this room was last told, per message type
+  private invite = bloxity.launchRoomId() // the page's ?roomId=, until we are in a room
+  private key = '' // "<relayRoomId>~<colyseusRoomId>" of the room we are in
+  private rejoin = '' // set when that room dropped us
   // Set by the views: rewarded ads and video items, live events.
   onAdOk: (crate: boolean) => void = () => {}
   onVideo: (n: number, of: number) => void = () => {}
@@ -137,6 +140,8 @@ export class Net {
         this.room = null
         this.ready = false
         this.told = -2
+        this.rejoin = this.key
+        this.key = ''
         bloxity.updateRoom('')
         this.later()
       })
@@ -150,24 +155,47 @@ export class Net {
   }
   private async join(client: (endpoint: string) => Client): Promise<Room> {
     if (url) return client(url).joinOrCreate('world')
-    // A friend's invite, if that room still has a place.
-    const invited = this.tries ? '' : bloxity.launchRoomId()
-    if (invited) {
+    // The room that just dropped us, else a friend's invite: friends stay together. Both are
+    // kept until a join works, so a failed first try (a server still waking) does not lose them.
+    const want = this.rejoin || this.invite
+    let room: Room | null = null
+    let relay = ''
+    if (want) {
       try {
-        const at = await bloxity.locateRoom(invited)
+        const at = await bloxity.locateRoom(want)
         if (at) {
-          const room = await client(at.endpoint).joinById(at.roomId)
-          bloxity.updateRoom(`${at.relayRoomId}~${room.roomId}`)
-          return room
+          room = await client(at.endpoint).joinById(at.roomId)
+          relay = at.relayRoomId
         }
       } catch {
         // Full or gone: any room will do.
       }
     }
-    const { endpoint, relayRoomId } = await bloxity.resolveServerEndpoint(this.userId)
-    const room = await client(endpoint).joinOrCreate('world')
-    bloxity.updateRoom(`${relayRoomId}~${room.roomId}`)
+    if (!room) {
+      const found = await bloxity.resolveServerEndpoint()
+      room = await client(found.endpoint).joinOrCreate('world')
+      relay = found.relayRoomId
+    }
+    this.invite = this.rejoin = ''
+    this.report(room, relay)
     return room
+  }
+  // Friends are invited into the room reported here. Each player's own matchmaking may name a
+  // different relay for the same server, and Boxity groups players by the exact text, so
+  // switch to the directory's name for the room as soon as it is listed.
+  private report(room: Room, relay: string): void {
+    const tell = (key: string): void => bloxity.updateRoom((this.key = key))
+    tell(relay ? `${relay}~${room.roomId}` : room.roomId)
+    let listed = false
+    for (const wait of [2500, 5000, 10000]) {
+      setTimeout(async () => {
+        if (listed || this.room !== room) return
+        const key = await bloxity.canonicalRoomKey(room.roomId)
+        if (!key || this.room !== room) return
+        listed = true
+        tell(key)
+      }, wait)
+    }
   }
   private later(): void {
     if (this.stopped) return
