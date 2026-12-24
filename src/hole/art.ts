@@ -759,6 +759,29 @@ function buildWall(kind: WallKind, t: Theme): BufferGeometry {
 }
 const pos = (p: Vector3): { x: number; y: number; z: number } => ({ x: p.x, y: p.y, z: p.z })
 
+// --- The first look at a layer, through the floor of the one above ---------------------------
+// Origin: the middle of that floor. One model, so it costs two draw calls.
+export function buildGlimpse(t: Theme): Model {
+  const [b, g] = [new ShapeBuilder(), new ShapeBuilder()]
+  const put = (m: Model, at: Vector3, turn: number, size = 1): void => {
+    const matrix = new Matrix4().compose(at, new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), turn), new Vector3(size, size, size))
+    if (m.solid) b.stamp(m.solid, matrix)
+    if (m.glow) g.stamp(m.glow, matrix)
+  }
+  put({ solid: buildWall('a', t) }, v3(0, 0, 0), 0)
+  put({ solid: buildWall('b', t) }, v3(0, -WALL_HEIGHT, 0), 0.8)
+  const home = platform(t, 4.5, 1.6, 11)
+  const light = lamp(t)
+  for (let i = 0; i < 9; i++) {
+    const a = i * 2.4
+    put(home, polar(a, i % 3 ? 13 : 6, -9 - i * 3), a, 0.85)
+    for (const s of [-0.3, 0.3]) put(light, polar(a + s, HOLE.apothem - 1.6, -5 - i * 3.4), a + s, 1.7)
+  }
+  // The lights of everything further down.
+  g.cylinder(HOLE.rim + 1, HOLE.rim + 1, 0.1, 24, shade(t.light, 0.55), { x: 0, y: -2 * WALL_HEIGHT, z: 0 })
+  return made(b, g)
+}
+
 // --- All of it ----------------------------------------------------------------------------------
 export function buildThemeArt(t: Theme): LayerArt {
   const beamModel = (w: number, l: number, h: number, seed: number, breaks: boolean): Model => {

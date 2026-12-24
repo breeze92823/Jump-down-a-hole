@@ -2,8 +2,8 @@ import { LAYERS, LINES, PET_RULES, WINS_SHOP, WORLDS } from '../hole/balance'
 import type { Line } from '../hole/balance'
 import { PET_KINDS, challengesOf, discoveriesIn, eggId, eggKind, petKind } from '../hole/catalog'
 import type { PetId } from '../hole/catalog'
-import { eggPrice, lineCap, toughnessGate } from '../hole/economy'
-import { PET_ROOM, bossWaits, challengeDone, challengesDone, finished, helpText, itemOnSale, masteryOf, ownsTool, petIncome, teamSlots, toolOnSale, tripSlots } from '../hole/game'
+import { eggPrice, isFree, lineCap, toughnessGate } from '../hole/economy'
+import { PET_ROOM, bossWaits, challengeDone, challengesDone, finished, helpText, itemOnSale, masteryOf, ownsTool, petPays, teamSlots, toolOnSale, tripSlots } from '../hole/game'
 import type { Pet } from '../hole/game'
 import { LAYER_LOOKS } from '../hole/themes'
 import { TOOL_ICONS, TOOL_TEXT } from '../hole/tools'
@@ -164,6 +164,12 @@ export class Menu {
     let no: string | null = null
     let sound: Parameters<HubAudio['play']>[0] = 'upgrade'
     switch (what) {
+      case 'boss':
+        this.progress.goAroundBoss(!this.progress.avoidBoss)
+        this.toast(this.progress.avoidBoss ? 'Next dive: no boss, earn and train first' : 'Next dive: the boss!')
+        this.old = true
+        sound = 'goal'
+        break
       case 'weight':
         no = session.do({ do: 'weight' })
         break
@@ -275,7 +281,7 @@ export class Menu {
     const now = p.weightAt(p.weight)
     const lbs = (n: number): string => `${n.toLocaleString('en-US')}lbs`
     const need = toughnessGate(p.layer) - p.save.toughness
-    const goal = need > 0 && LAYERS[p.layer + 1] ? ` · ${need} more for ${LAYERS[p.layer + 1].name}` : ''
+    const goal = need > 0 && !isFree(p.layer) && LAYERS[p.layer + 1] ? ` · ${need} more recommended here` : ''
     const rows = [this.row(svg(LINE_ICONS.weight), 'Training Weight', next ? `${lbs(now.lbs)} > ${lbs(next.lbs)}: +${short(next.hp)} HP per lift${goal}` : `${lbs(now.lbs)}: +${short(now.hp)} HP per lift`, this.buy('weight', '', next?.price ?? null))]
     for (const id of Object.keys(LINES) as Line[]) {
       if (lineCap(id, p.layer) < 1) continue
@@ -290,14 +296,14 @@ export class Menu {
     const s = this.progress.save
     const { rarity } = petKind(p.id)
     const trip = s.trips.some((t) => t.n === p.n)
-    return `<button type="button" class="pet ${this.picked === p.n ? 'on' : ''} ${trip ? 'away' : ''}" style="--rarity:${RARITY[rarity].color}" data-do="pick" data-arg="${p.n}"><img alt="" draggable="false" src="${this.icons.get(p.id)}"><b>${petName(p)}</b><span>${note || perSecond(petIncome(p))}</span>${s.team.includes(p.n) ? '<em>TEAM</em>' : ''}${this.same(p).length >= PET_RULES.mergeCount ? '<em class="merge">x3</em>' : ''}</button>`
+    return `<button type="button" class="pet ${this.picked === p.n ? 'on' : ''} ${trip ? 'away' : ''}" style="--rarity:${RARITY[rarity].color}" data-do="pick" data-arg="${p.n}"><img alt="" draggable="false" src="${this.icons.get(p.id)}"><b>${petName(p)}</b><span>${note || perSecond(petPays(s, p))}</span>${s.team.includes(p.n) ? '<em>TEAM</em>' : ''}${this.same(p).length >= PET_RULES.mergeCount ? '<em class="merge">x3</em>' : ''}</button>`
   }
   private pets(): string {
     const { state } = this
     const s = this.progress.save
     const now = state.session.now()
     const picked = s.pets.find((p) => p.n === this.picked)
-    const list = [...s.pets].sort((a, b) => petIncome(b) - petIncome(a) || a.n - b.n)
+    const list = [...s.pets].sort((a, b) => petPays(s, b) - petPays(s, a) || a.n - b.n)
     const known = new Set(s.pets.map((p) => p.id)).size
     let detail = `<p class="hint">The best 4 at home earn money. Your team of ${teamSlots(s)} helps you on every dive. Tap a pet!</p>`
     if (picked) {
@@ -309,7 +315,7 @@ export class Menu {
         : `<button type="button" data-do="team" data-arg="${picked.n}" class="${!inTeam && s.team.length >= teamSlots(s) ? 'poor' : ''}">${inTeam ? 'LEAVE TEAM' : 'JOIN TEAM'}</button>
            <button type="button" data-do="send" data-arg="${picked.n}" class="${s.trips.length >= tripSlots(s) ? 'poor' : ''}">EGG HUNT · 30 min</button>
            ${picked.stars < PET_RULES.evolutions ? `<button type="button" data-do="merge" data-arg="${picked.n}" class="${same.length >= PET_RULES.mergeCount ? '' : 'poor'}">MERGE ${Math.min(same.length, 3)}/3</button>` : ''}`
-      detail = `<div class="detail" style="--rarity:${RARITY[petKind(picked.id).rarity].color}"><img alt="" src="${this.icons.get(picked.id)}"><p><b>${petName(picked)}</b><i>${petKind(picked.id).rarity} · ${pct(picked.size)}</i><span>${perSecond(petIncome(picked))} · team ${helpText(s, picked)}</span></p><div class="acts">${buttons}</div></div>`
+      detail = `<div class="detail" style="--rarity:${RARITY[petKind(picked.id).rarity].color}"><img alt="" src="${this.icons.get(picked.id)}"><p><b>${petName(picked)}</b><i>${petKind(picked.id).rarity} · ${pct(picked.size)}</i><span>${perSecond(petPays(s, picked))} · team ${helpText(s, picked)}</span></p><div class="acts">${buttons}</div></div>`
     }
     const trips = s.trips.map((t) => s.pets.find((p) => p.n === t.n)).filter((p) => !!p)
     return `${detail}<div class="facts"><span>Farm ${perSecond(state.rate)}</span><span>Team ${s.team.length}/${teamSlots(s)}</span><span>Egg hunts ${trips.length}/${tripSlots(s)}</span><span>Kinds ${known}/${PET_KINDS.length}</span><span>Room ${s.pets.length}/${PET_ROOM}</span></div><div class="pets">${list.map((p) => this.card(p, s.trips.some((t) => t.n === p.n) ? 'on an egg hunt' : '')).join('')}</div>`
@@ -321,25 +327,27 @@ export class Menu {
     const here = LAYERS[s.layer]
     const next = LAYERS[s.layer + 1]
     const tick = (ok: boolean, text: string, of = ''): string => `<li class="${ok ? 'ok' : ''}"><i></i><span>${text}</span><b>${of}</b></li>`
-    const gate = toughnessGate(s.layer)
+    const danger = p.danger(s.layer)
+    const challenges = (n: number): string => challengesOf(n).map((c, i) => tick(challengeDone(s, n, i), c.text, `${s.challenges[n][i] ?? 0}/${c.goal}`)).join('')
     const need = finished(s) ? '' : `<div class="need"><h3>${next ? `To open ${next.name}` : 'To reach the end'}</h3><ul>
-      ${tick(s.toughness >= gate, 'Heavier training weights', `${Math.min(s.toughness, gate)}/${gate}`)}
       ${tick(s.clears[s.layer] > 0, `Reach the bottom of ${here.name}`, pct(s.reach[s.layer]))}
-      ${tick(challengesDone(s, s.layer) >= 3, 'Finish 3 of 5 challenges', `${Math.min(3, challengesDone(s, s.layer))}/3`)}
       ${s.layer % 4 === 3 ? tick(s.bosses >= here.world, `Beat ${WORLDS[here.world - 1].boss.name}`, bossWaits(s) ? 'waiting!' : '') : ''}
-      </ul><h3>Challenges</h3><ul>${challengesOf(s.layer).map((c, i) => tick(challengeDone(s, s.layer, i), c.text, `${s.challenges[s.layer][i] ?? 0}/${c.goal}`)).join('')}</ul></div>`
+      </ul>${danger ? `<p class="danger">${danger.word}! ${danger.have} of ${danger.of} recommended weights. You may go on without them, but it is much harder and pays less Money.</p>` : ''}<h3>Challenges (extra Wins)</h3><ul>${challenges(s.layer)}</ul></div>`
+    // Left behind on the way down, still worth their Wins.
+    const extra = LAYERS.map((l, n) => (n < s.layer && n >= s.layer - 4 && challengesDone(s, n) < challengesOf(n).length ? `<div class="need"><h3>${l.name}: extra Wins</h3><ul>${challenges(n)}</ul></div>` : '')).join('')
     const again = finished(s) ? `<div class="need end"><h3>You reached the end of the Hole</h3><p>Nobody dug it. It was waiting for visitors, and you came.${s.again ? ` You have done it ${s.again + 1} times.` : ''}</p><p>You can start anew from the grass: money, weights and layers begin again, your pets, tools, Wins and discoveries stay, and all loot is worth 25% more, for good.</p><button type="button" data-do="again">${this.sure ? 'Really start anew?' : 'JUMP IN ANEW'}</button></div>` : ''
     const worlds = WORLDS.map((w, i) => {
       if (LAYERS[i * 4].world > here.world + 1) return ''
       const layers = LAYERS.slice(i * 4, i * 4 + 4).map((l, k) => {
         const n = i * 4 + k
         if (n > s.layer) return `<div class="stop locked"><i style="background:${n === s.layer + 1 ? LAYER_LOOKS[n].bar : '#5a5450'}"></i><p><b>${n === s.layer + 1 ? l.name : '???'}</b><span>${depthText(l.from)}</span></p></div>`
-        const stars = '★'.repeat(masteryOf(s, n))
-        return `<div class="stop ${s.start === n ? 'on' : ''}"><i style="background:${LAYER_LOOKS[n].bar}"></i><p><b>${l.name} <em>${stars}</em></b><span>${depthText(l.from)} · ${s.clears[n] ? 'bottom reached' : `${pct(s.reach[n])} seen`} · ${l.mechanic}</span></p>${s.start === n ? '<button type="button" class="max" disabled>HERE</button>' : `<button type="button" data-do="start" data-arg="${n}">JUMP HERE</button>`}</div>`
+        const stars = '★'.repeat(masteryOf(s, n)) + ((s.dares >>> n) & 1 ? ' DAREDEVIL' : '')
+        const boss = n === s.layer && s.start === n && bossWaits(s) ? `<button type="button" data-do="boss">${p.avoidBoss ? 'FIGHT BOSS' : 'LEAVE BOSS'}</button>` : ''
+        return `<div class="stop ${s.start === n ? 'on' : ''}"><i style="background:${LAYER_LOOKS[n].bar}"></i><p><b>${l.name} <em>${stars}</em></b><span>${depthText(l.from)} · ${s.clears[n] ? 'bottom reached' : `${pct(s.reach[n])} seen`} · ${l.mechanic}</span></p>${boss ? boss : s.start === n ? '<button type="button" class="max" disabled>HERE</button>' : `<button type="button" data-do="start" data-arg="${n}">JUMP HERE</button>`}</div>`
       })
       return `<h3>${i * 4 > s.layer ? '???' : w.name}</h3>${layers.join('')}`
     })
-    return again + need + worlds.join('')
+    return again + need + worlds.join('') + extra
   }
 
   private shop(): string {

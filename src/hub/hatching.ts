@@ -299,7 +299,7 @@ export class HatchingView {
       const glow = this.plates[localPlot][s.id]
       glow.strength = access === 'open' ? 0.75 : 0
     })
-    this.amount(cash(freeMoney(this.state.save.layer)))
+    this.amount(cash(freeMoney(this.state.save)))
   }
   restoreNow(): void {
     this.restore()

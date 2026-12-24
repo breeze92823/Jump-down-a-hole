@@ -68,4 +68,6 @@ export interface LayerLook {
   rules: LayerRules
   music: { root: number; minor: boolean; pace: number; voice: OscillatorType } // music.ts
   build(): LayerArt
+  // What shows through the floor: the first look at the layer below (world.ts).
+  glimpse?: { name: string; color: string; build(): Model }
 }

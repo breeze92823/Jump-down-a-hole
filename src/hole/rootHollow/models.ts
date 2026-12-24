@@ -377,15 +377,13 @@ function heart(): Model {
   return { solid: b.build(), glow: g.build() }
 }
 
-// The floor of the layer: roots grown shut over the way to Burrow City, light in the gaps.
+// The floor of the layer: roots over the way to Burrow City, which shows in the gaps (world.ts glimpse).
 function gate(): Model {
   const rand = mulberry32(89)
   const b = new ShapeBuilder()
-  const g = new ShapeBuilder()
-  g.cylinder(21, 21, 0.1, 24, '#ffb640', { x: 0, y: -0.9, z: 0 })
   bands(b, 20, [[6.4, C.barkDark], [6, C.cream], [5.2, C.tan], [4.7, C.cream], [3.7, C.ring], [3.3, C.cream], [2, C.tan], [1.5, C.cream]], 0.02, rand)
   bark(b, 6.4, 6.6, 1.2, 20, C.bark, 0, rand)
-  const n = 26
+  const n = 13
   for (let i = 0; i < n; i++) {
     const a = (i / n) * TAU
     const p = (r: number, da: number, y: number): Vector3 => v3(Math.sin(a + da) * r, y, Math.cos(a + da) * r)
@@ -394,7 +392,7 @@ function gate(): Model {
     if (i % 5 === 0) leaves(b, 6, p(17, 0.1, 0.4), 2.4, 0.55, rand)
   }
   for (let i = 0; i < 9; i++) b.rock(0.8 + rand() * 0.9, C.dirt[i % 3], { x: Math.sin(i * 0.7) * 19, y: -0.3, z: Math.cos(i * 0.7) * 19, ry: rand() * 3 })
-  return { solid: b.build(), glow: g.build() }
+  return { solid: b.build() }
 }
 
 function panel(): Model {

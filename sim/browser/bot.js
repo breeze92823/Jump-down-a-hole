@@ -204,7 +204,67 @@ const push = () => {
   const d = Math.hypot(p.x, p.z)
   d > 6 ? steer(-p.x / d, -p.z / d) : steer(1, 0)
 }
-window.bot = { play, dives, be, survey, push }
+// People at the start of a layer, dive after dive until its bottom (at most `most`), for about
+// `seconds`. tries = how many it took ('-' = never), reach = % of the first dive, money = what it paid.
+//   bot.newcomer({ layer: 0 })  nothing but starting health
+//   bot.newcomer({ layer: 1, toughness: 12, hp: 226 }, { most: 1 })
+export async function newcomer(state = { layer: 0 }, { skill = 0.3, most = 8, seconds = 30 } = {}) {
+  const { newSave } = await import('/src/hole/game.ts')
+  window.bot.manual = true
+  const out = { tries: [], reach: [], money: [], stuck: 0 }
+  const close = () => document.querySelector('.results .close')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+  const { layer } = state
+  const until = performance.now() + seconds * 1000
+  while (performance.now() < until) {
+    close()
+    Object.assign(session.save, newSave(Date.now(), (Math.random() * 2 ** 31) | 0), { goal: 5 })
+    be(state)
+    let n = 0
+    while (n < most && !session.save.clears[layer]) {
+      const [r] = await dives(1, { skill, limit: 15 })
+      if (r.stuck) out.stuck++
+      if (!n++) {
+        out.reach.push(Math.round(session.save.reach[layer] * 100))
+        out.money.push(session.save.money)
+      }
+      await new Promise((r) => setTimeout(r)) // the page stays alive
+    }
+    out.tries.push(session.save.clears[layer] ? n : '-')
+  }
+  close()
+  return out
+}
+// Lets the page live without a timer: those are held back in background tabs.
+const breath = () => new Promise((r) => {
+  const { port1, port2 } = new MessageChannel()
+  port1.onmessage = () => r(port1.close())
+  port2.postMessage(0)
+})
+// How often a single dive reaches the bottom with only a part of the layer's weights
+// (share as economy.ts readiness; null = not one weight), for up to `seconds`.
+//   bot.odds([[1, null, 0.6], [2, 0.5, 1]]) -> window.odds.rows: layer, weights, skill, bottoms/dives, usual reach
+export async function odds(cases, { n = 20, seconds = 50 } = {}) {
+  const { hpCap, newSave } = await import('/src/hole/game.ts')
+  const { toughnessGate } = await import('/src/hole/economy.ts')
+  const { LAYERS } = await import('/src/hole/balance.ts')
+  window.bot.manual = true
+  const seen = cases.map(() => [])
+  const until = performance.now() + seconds * 1000
+  const out = (window.odds = { rows: [], done: false })
+  for (let i = 0; i < n && performance.now() < until; i++)
+    for (const [k, [layer, share, skill]] of cases.entries()) {
+      const toughness = share === null ? 0 : Math.round(toughnessGate(layer - 1) + share * LAYERS[layer].toughness)
+      document.querySelector('.results .close')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+      Object.assign(session.save, newSave(Date.now(), (Math.random() * 2 ** 31) | 0), { goal: 5, dives: 9 })
+      be({ layer, toughness, hp: hpCap(toughness), bosses: Math.floor(layer / 4) })
+      await dives(1, { skill, limit: 15 })
+      seen[k].push(session.save.clears[layer] ? 101 : Math.round(session.save.reach[layer] * 100))
+      out.rows[k] = `${layer} w${toughness} (${share}) skill ${skill}: ${seen[k].filter((r) => r > 100).length}/${seen[k].length}, usual ${[...seen[k]].sort((a, b) => a - b)[seen[k].length >> 1]}%`
+      await breath()
+    }
+  out.done = true
+}
+window.bot = { play, dives, be, survey, push, newcomer, odds }
 // Puts the player into the gap between a platform and the wall; true = got out by itself.
 export async function wedge() {
   window.bot.manual = true

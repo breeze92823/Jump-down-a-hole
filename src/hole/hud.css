@@ -542,6 +542,50 @@
   font-size: 18px;
   color: #ffe9b0;
 }
+.results .needs {
+  display: flex;
+  min-width: 0;
+  white-space: normal;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px 7px;
+  font: 600 14px 'Fredoka', sans-serif;
+  text-shadow: none;
+  color: #ffe9b0;
+}
+.results .needs b,
+.results .needs p {
+  flex: 1 0 100%;
+  margin: 0;
+  text-align: center;
+}
+.results .dare,
+.results .to-next {
+  min-width: 0;
+  white-space: normal;
+  text-align: center;
+}
+.results .dare {
+  font: 600 18px 'Fredoka', sans-serif;
+  color: #ff9d45;
+}
+.results .needs b {
+  font: inherit;
+  font-size: 18px;
+  color: #ffd84a;
+}
+.results .needs span {
+  padding: 2px 10px;
+  border-radius: 12px;
+  background: rgba(255, 91, 80, 0.28);
+}
+.results .needs span.ok {
+  background: rgba(124, 242, 92, 0.25);
+}
+.results .needs i {
+  font-style: normal;
+  color: #fff;
+}
 .results .close {
   position: absolute;
   right: 16px;
@@ -690,8 +734,13 @@
   .results .bounty,
   .results .grit,
   .results .to-next,
+  .results .dare,
+  .results .needs,
   .results .found {
     grid-column: 1;
+    font-size: 14px;
+  }
+  .results .needs b {
     font-size: 14px;
   }
   .results .found {

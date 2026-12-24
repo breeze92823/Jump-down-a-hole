@@ -1,6 +1,7 @@
 import { CONTENT, DIVE, EGGS, FARM, HOLE_END, LAYERS, WINS_SHOP, WORLDS } from '../src/hole/balance'
-import { LINE_IDS, divePay, eggPrice, eggSize, eggTier, farmFactor, farmStore, hatchSlot, isWorldEnd, isWorldStart, layerContent, lineCap, linePrice, missingFor, petRate, shownDepth, toughnessCap, toughnessGate, toughnessPrice, winsFor } from '../src/hole/economy'
+import { LINE_IDS, carryShare, divePay, eggPrice, eggSize, eggTier, farmFactor, farmStore, hatchSlot, isFree, isWorldEnd, isWorldStart, layerContent, lineCap, linePrice, missingFor, petRate, readiness, shownDepth, toughnessCap, toughnessGate, toughnessPrice, winsFor } from '../src/hole/economy'
 import type { DiveKind, Levels } from '../src/hole/economy'
+import { dareChance } from './players'
 import type { Persona } from './players'
 
 // Plays the whole game once, activity by activity, on the real rules.
@@ -26,6 +27,7 @@ export interface Run {
   active: number // Money earned by playing
   farm: number // Money paid out by the farm
   pets: number // of the 96 layer pets
+  early: number[] // readiness with which each layer's bottom was reached
 }
 
 export function mulberry32(seed: number): () => number {
@@ -45,7 +47,7 @@ export function simulate(p: Persona, seed: number): Run {
   const rand = mulberry32(seed)
   const around = (x: number, spread: number): number => x * (1 + (rand() * 2 - 1) * spread)
   const zero = (): Record<Activity, number> => ({ dive: 0, boss: 0, pets: 0, gym: 0, secrets: 0 })
-  const run: Run = { opens: [0], dives: LAYERS.map(() => 0), spent: zero(), spentByLayer: LAYERS.map(zero), diveSeconds: LAYERS.map(() => []), buys: [], tools: [], winsBuys: [], winsLeft: 0, news: [0], small: [0], medium: [0], big: [0], sameGoal: 0, levelCost: 0, streak: 0, active: 0, farm: 0, pets: 0 }
+  const run: Run = { opens: [0], dives: LAYERS.map(() => 0), spent: zero(), spentByLayer: LAYERS.map(zero), diveSeconds: LAYERS.map(() => []), buys: [], tools: [], winsBuys: [], winsLeft: 0, news: [0], small: [0], medium: [0], big: [0], sameGoal: 0, levelCost: 0, streak: 0, active: 0, farm: 0, pets: 0, early: [] }
 
   let t = 0 // active seconds
   let session = 0
@@ -53,11 +55,13 @@ export function simulate(p: Persona, seed: number): Run {
   let money = 0
   let wins = 0
   let bank = 0 // in the collector
-  const pets: number[] = [] // Money per second of each on the farm
-  const farmRate = (): number => pets.reduce((n, r) => n + r, 0) * farmFactor(levels.farm)
+  const pets: { rate: number; layer: number }[] = [] // on the farm, Money per second of each
+  const pays = (r: { rate: number; layer: number }): number => r.rate * carryShare(r.layer, toughness) ** FARM.carry
+  const farmRate = (): number => pets.reduce((n, r) => n + pays(r), 0) * farmFactor(levels.farm)
   const earn = (seconds: number): void => void (bank = Math.min(farmStore(farmRate()), bank + farmRate() * seconds))
   let toughness = 0
   let totalDives = 0
+  let leftBehind = 0 // discoveries and secret rooms
   const levels = Object.fromEntries(LINE_IDS.map((id) => [id, 0])) as Levels
   const shop = [...WINS_SHOP]
   let lastKind: DiveKind | null = null
@@ -92,6 +96,7 @@ export function simulate(p: Persona, seed: number): Run {
     const content = layerContent(layer)
     const gate = toughnessGate(layer)
     const gateBefore = gate - def.toughness
+    const ready = (): boolean => isFree(layer) || toughness >= gate // has what is recommended for the bottom
     let checkpoint = false
     let best = DIVE.startReach * 0.5
     let bossBeaten = false
@@ -109,11 +114,12 @@ export function simulate(p: Persona, seed: number): Run {
     let sealed = false
     const found = [false, false, false, false]
     // Optional work still to do, and how much there was.
-    const total = { hunt: Math.round(content.hunts * p.extras), explore: Math.round(content.explores * p.extras), care: Math.round(content.care * p.extras), eggs: Math.max(1, Math.round(content.eggs * p.eggs)), challenge: CONTENT.challengesNeeded + Math.round((CONTENT.challenges - CONTENT.challengesNeeded) * p.extras * 0.5), mastery: Math.round(CONTENT.masteryLevels * p.extras) }
+    const total = { hunt: Math.round(content.hunts * p.extras), explore: Math.round(content.explores * p.extras), care: Math.round(content.care * p.extras), eggs: Math.max(1, Math.round(content.eggs * p.eggs)), challenge: Math.round(CONTENT.challenges * (0.2 + 0.6 * p.extras)), mastery: Math.round(CONTENT.masteryLevels * p.extras) }
     const done = { hunt: 0, explore: 0, care: 0 }
     let secrets = 0
     let discoveries = 0
-    const hidden = CONTENT.discoveries[def.world - 1] + CONTENT.rareEvents
+    // What was rushed past further up is still there to go back for.
+    const hidden: number = CONTENT.discoveries[def.world - 1] + CONTENT.rareEvents + leftBehind
     mark(run.news) // a new place and its mechanic
     if (layer > 0 && isWorldStart(layer - 1)) tools.push({ world: def.world, wins: world.tool.wins, since: t })
 
@@ -121,8 +127,8 @@ export function simulate(p: Persona, seed: number): Run {
       spend('pets', EGGS.handleSeconds * p.pace)
       hatched++
       const slot = hatchSlot(rand(), dry, egg.tier, levels.luck)
-      if (p.away) pets.push(petRate(layer, slot, egg.size))
-      pets.sort((a, b) => b - a)
+      if (p.away) pets.push({ rate: petRate(layer, slot, egg.size), layer })
+      pets.sort((a, b) => pays(b) - pays(a))
       pets.length = Math.min(pets.length, FARM.pets)
       dry = slot === 3 ? 0 : dry + 1
       if (!found[slot]) {
@@ -135,14 +141,18 @@ export function simulate(p: Persona, seed: number): Run {
     }
 
     const dive = (kind: DiveKind): void => {
-      const progress = Math.min(1, (toughness - gateBefore) / def.toughness)
-      let reach = DIVE.startReach + (DIVE.fullReach - DIVE.startReach) * progress + (p.skill - 0.6) * 0.2 + (rand() * 2 - 1) * 0.12
-      if (toughness >= gate && !checkpoint) reach += DIVE.gritPerTry * checkpointDives
-      const lastTry = !checkpoint && toughness >= gate && checkpointDives >= DIVE.gritTries - 1
+      const progress = Math.max(-0.5, Math.min(1, (toughness - gateBefore) / def.toughness))
+      // The danger zone holds back whoever has not all the weights (0.6 to 0.7 for the bot).
+      const further = progress < 1 ? 0.25 : DIVE.fullReach - DIVE.startReach
+      let reach = DIVE.startReach + further * progress + (p.skill - 0.6) * (progress < 0 ? 1 : 0.2) + (rand() * 2 - 1) * 0.12
+      if (ready() && !checkpoint) reach += DIVE.gritPerTry * checkpointDives
+      const lastTry = !checkpoint && ready() && checkpointDives >= DIVE.gritTries - 1
       if (lastTry) reach = 1
-      const knockedOut = !lastTry && kind !== 'boss' && rand() < p.knockout
+      // Without the weights the last stretch is up to skill alone.
+      const dared = !ready() && !checkpoint && kind === 'push' && rand() < dareChance(p.skill, readiness(layer, toughness))
+      const knockedOut = !lastTry && !dared && kind !== 'boss' && rand() < p.knockout
       if (knockedOut) reach *= 0.85
-      reach = Math.min(1, Math.max(0.2, reach))
+      reach = dared ? 1 : Math.min(ready() ? 1 : 0.95, Math.max(0.2, reach))
       const length = kind === 'boss' ? world.boss.seconds * (0.7 + 0.3 * rand()) : around(def.dive * (0.35 + 0.65 * reach), 0.08) * p.diveTime
       run.diveSeconds[layer].push(length)
       const share: Activity = kind === 'boss' || kind === 'hunt' || kind === 'trial' ? 'boss' : kind === 'explore' ? 'secrets' : 'dive'
@@ -159,7 +169,7 @@ export function simulate(p: Persona, seed: number): Run {
         bounty = 0
         mark(run.small)
       }
-      const pay = divePay(layer, levels, { kind, reach, combo: around(p.skill, 0.2), knockedOut, bounty: bountyDone })
+      const pay = Math.round(divePay(layer, levels, { kind, reach, combo: around(p.skill, 0.2), knockedOut, bounty: bountyDone }) * carryShare(layer, toughness))
       // Past the collector whenever there is something worth the walk.
       const farm = bank > pay * 0.2 ? Math.floor(bank) : 0
       if (farm) spend('pets', 4 * p.pace)
@@ -176,8 +186,12 @@ export function simulate(p: Persona, seed: number): Run {
         mark(run.small)
       }
       wins += winsFor(layer, 'perfect') * Math.round(p.skill * 3)
-      if (!checkpoint && toughness >= gate) checkpointDives++
+      if (!checkpoint && ready()) checkpointDives++
       if (reach >= 1 && !knockedOut) {
+        if (!checkpoint) {
+          run.early[layer] = readiness(layer, toughness)
+          if (isWorldEnd(layer)) mark(run.big) // the way to the boss is free
+        }
         checkpoint = true
         run.sameGoal = Math.max(run.sameGoal, checkpointDives)
       }
@@ -223,14 +237,18 @@ export function simulate(p: Persona, seed: number): Run {
       } else if (kind === 'boss') {
         bossTries++
         if (bossTries === 1) mark(run.news)
-        while (bossPhase < CONTENT.bossPhases && (bossTries >= CONTENT.bossTries || rand() < p.bossPhase + 0.1 * (bossTries - 1))) {
+        // Under-trained: no help from earlier tries, and all three hits in one fight.
+        const dared = !ready()
+        bossPhase = dared && rand() < dareChance(p.skill, readiness(layer, toughness)) ? CONTENT.bossPhases - 1 : dared ? 0 : bossPhase
+        if (dared && !bossPhase) return
+        while (bossPhase < CONTENT.bossPhases && (dared || bossTries >= CONTENT.bossTries || rand() < p.bossPhase + 0.1 * (bossTries - 1))) {
           bossPhase++
           mark(run.small)
           if (bossPhase < CONTENT.bossPhases) mark(run.news)
         }
         if (bossPhase >= CONTENT.bossPhases) {
           bossBeaten = true
-          run.sameGoal = Math.max(run.sameGoal, bossTries)
+          if (!dared) run.sameGoal = Math.max(run.sameGoal, Math.min(bossTries, CONTENT.bossTries))
           wins += winsFor(layer, 'boss')
           mark(run.medium)
           mark(run.news)
@@ -262,7 +280,7 @@ export function simulate(p: Persona, seed: number): Run {
       }
       for (let shopping = true; shopping; ) {
         shopping = false
-        if (toughness < toughnessCap(layer) && money >= toughnessPrice(toughness)) {
+        if (!p.weightless && toughness < toughnessCap(layer) && money >= toughnessPrice(toughness)) {
           bought(toughnessPrice(toughness))
           toughness++
           if (toughness <= gate) run.levelCost = Math.max(run.levelCost, toughnessPrice(toughness - 1) / usual)
@@ -313,10 +331,11 @@ export function simulate(p: Persona, seed: number): Run {
 
     // What to do next: whatever has the largest share still to go.
     const next = (): DiveKind => {
-      const need = missingFor(layer, { checkpoint, toughness, challenges, bossBeaten })
-      if (need.length === 1 && need[0] === 'boss') return 'boss'
-      if (need.length && toughness >= gate) {
-        const last: DiveKind = challenges < CONTENT.challengesNeeded ? 'challenge' : 'push'
+      const need = missingFor(layer, { checkpoint, bossBeaten })
+      // Under-trained, the boss is tried now and then; the other dives earn weights.
+      if (need.length === 1 && need[0] === 'boss' && (ready() || (lastKind !== 'boss' && rand() < 0.25))) return 'boss'
+      if (need.includes('checkpoint') && ready()) {
+        const last: DiveKind = 'push'
         return last === lastKind && streak >= CONTENT.maxSameDives - 1 ? 'trial' : last
       }
       const through = (toughness - gateBefore) / def.toughness
@@ -338,11 +357,12 @@ export function simulate(p: Persona, seed: number): Run {
       return kind
     }
 
-    while (missingFor(layer, { checkpoint, toughness, challenges, bossBeaten }).length) {
+    while (missingFor(layer, { checkpoint, bossBeaten }).length) {
       dive(next())
       hub()
       if (t > HARD_STOP) throw new Error(`${p.name} is stuck in ${def.name}`)
     }
+    leftBehind = hidden - discoveries + Math.max(0, CONTENT.secrets - secrets)
     run.opens.push(t / 60)
     mark(run.big)
     if (isWorldEnd(layer)) mark(run.news) // story chapter, the Hub changes

@@ -12,10 +12,10 @@ export function installAds(session: Session, menu: Menu, toast: (text: string) =
   const ads: NonNullable<Menu['ads']> = {
     available: false,
     get reward() {
-      return freeMoney(session.save.layer) * AD_REWARD.video
+      return freeMoney(session.save) * AD_REWARD.video
     },
     get crate() {
-      return freeMoney(session.save.layer) * AD_REWARD.crate
+      return freeMoney(session.save) * AD_REWARD.crate
     },
     video: null,
     busy: false,

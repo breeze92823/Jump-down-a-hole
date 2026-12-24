@@ -9,7 +9,7 @@ import type { Progress } from '../hub/progress'
 import type { Egg } from '../hub/state'
 import { LAYERS, WORLDS } from './balance'
 import { challengesOf } from './catalog'
-import { layerEnd } from './economy'
+import { layerEnd, toughnessGate } from './economy'
 import type { DiveOutcome, Save } from './game'
 import type { LayerLook } from './layer'
 import type { Run } from './run'
@@ -351,6 +351,12 @@ export class DiveHud {
     const row = (label: string, id: string): string => `<li><span>${label}</span><b data-id="${id}"></b></li>`
     const eggText = egg ? (full ? 'Your egg bag is full: hatch some eggs first' : `${eggLabel(egg)}: hatch it in your plot!`) : lost ? `You dropped your ${eggLabel(lost)}. END RUN keeps it safe!` : ''
     const done = result.challenges.map((i) => `<div class="bounty done"><i></i>Challenge done: ${challengesOf(layer)[i].text}</div>`).join('')
+    const tough = out && !!progress.danger(layer)
+    const rescue = tough ? run.rescue : null
+    const reached = `You reached ${Math.floor(run.reach * 100)}%!`
+    const close = result.boss && !result.beaten
+      ? `${boss} had ${3 - result.hits} of 3 hits left!${progress.danger(layer) ? ` ${toughnessGate(layer) - progress.weight} more weights would make this much easier.` : ''}`
+      : !tough ? '' : rescue === null ? `${reached} Heavier weights take you deeper.` : rescue === 0 ? `${reached} Training to full health would have saved you.` : `${reached} ${rescue} more ${rescue > 1 ? 'weights' : 'weight'}, trained, would have saved you.`
     const shownEgg = egg && !full ? `<img alt="" src="${eggIcon(egg.id)}">` : ''
     this.panel.innerHTML = `<div class="sheet ${out ? 'out' : ''} ${result.cleared || result.beaten ? 'cleared' : ''}">
       <h2>${title}</h2>
@@ -361,7 +367,8 @@ export class DiveHud {
       ${eggText ? `<div class="egg ${shownEgg ? '' : 'lost'}">${shownEgg}<span>${eggText}</span></div>` : ''}
       ${result.found.length ? `<div class="found"><span>New discoveries</span>${result.found.map((id) => `<b>${LAYER_LOOKS[layer].discoveries[Number(id.split('.')[1])].name}</b>`).join('')}</div>` : ''}
       ${out && progress.grit ? `<div class="grit">Grit: ${Math.round(progress.grit * 100)}% less damage next dive</div>` : ''}
-      <div class="to-next">${progress.nextText}</div>
+      ${result.dare ? '<div class="dare">DAREDEVIL! Hardly any weights!</div>' : ''}
+      ${close ? `<div class="needs"><b>${close}</b>${layer === progress.layer && !result.boss ? `<p>To open ${LAYERS[layer + 1]?.name ?? 'the end'}:</p>` : ''}${(layer === progress.layer && !result.boss ? progress.needs : []).map((n) => `<span class="${n.ok ? 'ok' : ''}">${n.text} <i>${n.have}</i></span>`).join('')}</div>` : `<div class="to-next">${progress.nextText}</div>`}
       <button class="close" type="button" aria-label="Close">✕</button>
     </div>`
     this.panel.hidden = false

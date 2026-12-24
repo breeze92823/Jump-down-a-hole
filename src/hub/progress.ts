@@ -1,12 +1,11 @@
 // The player's own numbers as the Hub's views read them: health, money, gym,
 // upgrades and the guide's goal. The rules are in hole/game.ts; this only asks
 // and passes on what happened.
-import { DIVE, LAYERS, WINS_SHOP, WORLDS } from '../hole/balance'
+import { LAYERS, WINS_SHOP, WORLDS } from '../hole/balance'
 import type { Line } from '../hole/balance'
-import { challengesOf } from '../hole/catalog'
-import { lineCap, linePrice, toughnessCap, toughnessGate, toughnessPrice } from '../hole/economy'
+import { isFree, isWorldEnd, lineCap, linePrice, readiness, toughnessCap, toughnessGate, toughnessPrice } from '../hole/economy'
 import type { Levels } from '../hole/economy'
-import { GOALS, TRAIN_GOAL, bossWaits, challengeDone, challengesDone, finished, hpCap, missing, repHp, weightLbs } from '../hole/game'
+import { GOALS, TRAIN_GOAL, bossWaits, challengesDone, finished, gritOf, hpCap, repHp, weightLbs } from '../hole/game'
 import type { DiveOutcome, Goal, Save } from '../hole/game'
 import type { Session } from './session'
 
@@ -24,6 +23,7 @@ export type ProgressEvent =
   | { type: 'goal' }
   | { type: 'opened'; layer: number }
   | { type: 'loaded' }
+  | { type: 'boss' } // to be fought or left alone on the next dive
   | { type: 'dive'; result: DiveOutcome; best: boolean }
 
 export class Progress {
@@ -38,6 +38,7 @@ export class Progress {
         case 'goal':
         case 'opened':
         case 'loaded':
+          if (e.type === 'opened' || e.type === 'loaded') this.avoidBoss = false
           return this.emit(e)
         case 'dive':
           return this.emit({ type: 'dive', result: e.result, best: e.result.best })
@@ -90,7 +91,7 @@ export class Progress {
   }
   // Share of all damage Grit takes away on the next dive.
   get grit(): number {
-    return Math.min(this.save.tries, DIVE.gritTries - 1) * DIVE.gritPerTry
+    return gritOf(this.save, this.start, this.facesBoss)
   }
 
   // --- Gym ---------------------------------------------------------------------------
@@ -149,27 +150,49 @@ export class Progress {
         return this.nextText
     }
   }
-  // Always the one thing that is still missing for the next layer.
+  // The most useful thing on the way to the next layer. Weights are advice, never a lock.
   get nextText(): string {
     const s = this.save
     if (finished(s)) return ''
     const { world } = LAYERS[s.layer]
     const name = LAYERS[s.layer + 1]?.name ?? 'the end'
     if (bossWaits(s)) return `Jump in and defeat ${WORLDS[world - 1].boss.name}!`
-    const need = missing(s)
-    if (need.includes('toughness')) {
-      const left = toughnessGate(s.layer) - s.toughness
-      if (this.canUpgrade) return `Buy a heavier weight (${left} more for ${name})`
-      if (!this.atCap) return 'Train at the gym with your new weight'
-      return `${left} more ${left > 1 ? 'weights' : 'weight'} to open ${name}`
-    }
-    if (need.includes('checkpoint')) return `Reach the bottom of ${LAYERS[s.layer].name}!`
-    if (need.includes('challenges')) {
-      const i = challengesOf(s.layer).findIndex((_, k) => !challengeDone(s, s.layer, k))
-      const c = challengesOf(s.layer)[i]
-      return `Challenge: ${c.text} (${s.challenges[s.layer][i] ?? 0}/${c.goal})`
-    }
-    return ''
+    const bottom = `Reach the bottom of ${LAYERS[s.layer].name} to open ${name}!`
+    if (!this.needsWeights) return !isFree(s.layer) && !this.atCap ? 'Train at the gym with your new weight' : bottom
+    if (this.canUpgrade) return `A heavier weight makes ${LAYERS[s.layer].name} safer: buy it!`
+    if (!this.atCap) return 'Train at the gym with your new weight'
+    return bottom
+  }
+  // Fewer weights than recommended for the deepest layer.
+  get needsWeights(): boolean {
+    return readiness(this.layer, this.weight) < 1
+  }
+  // How dangerous a layer's bottom is for this player; null = they have what is recommended.
+  danger(layer: number): { word: string; have: number; of: number } | null {
+    const ready = readiness(layer, this.weight)
+    if (ready >= 1) return null
+    return { word: ready < 0.25 ? 'Very dangerous' : ready < 0.6 ? 'Dangerous' : 'Risky', have: this.weight, of: toughnessGate(layer) }
+  }
+
+  // --- The boss -----------------------------------------------------------------------
+  // It waits in the deepest layer. Whoever would rather earn there first may go around it.
+  avoidBoss = false
+  get facesBoss(): boolean {
+    return this.start === this.layer && bossWaits(this.save) && !this.avoidBoss
+  }
+  goAroundBoss(on: boolean): void {
+    this.avoidBoss = on
+    this.emit({ type: 'boss' })
+  }
+  // What the next layer asks for, and what is only recommended.
+  get needs(): { text: string; have: string; ok: boolean }[] {
+    const s = this.save
+    const gate = toughnessGate(s.layer)
+    return [
+      { text: 'Recommended weights', have: `${Math.min(s.toughness, gate)}/${gate}`, ok: s.toughness >= gate },
+      { text: 'Reach the bottom', have: `${Math.floor(s.reach[s.layer] * 100)}%`, ok: s.clears[s.layer] > 0 },
+      ...(isWorldEnd(s.layer) ? [{ text: 'Beat', have: WORLDS[LAYERS[s.layer].world - 1].boss.name, ok: false }] : []),
+    ]
   }
   get challengesDone(): number {
     return challengesDone(this.save, this.layer)

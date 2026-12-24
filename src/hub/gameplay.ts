@@ -6,12 +6,15 @@ import { cameraMood } from '../camera.js'
 import { LAYERS, WINS_SHOP, WORLDS } from '../hole/balance'
 import { eggKind, petKind } from '../hole/catalog'
 import { Dive } from '../hole/dive'
+import { isFree } from '../hole/economy'
+import { petPays } from '../hole/game'
 import { finished } from '../hole/game'
 import { DiveHud } from '../hole/hud'
+import { LAYER_LOOKS } from '../hole/themes'
 import { HubAudio } from './audio'
 import { Effects } from './effects'
 import { Collector } from './farm'
-import { COLLECTOR, Guide } from './guide'
+import { COLLECTOR, Guide, PAD, RACK } from './guide'
 import { Gym } from './gym'
 import { HatchingView } from './hatching'
 import type { Holder } from './hatching'
@@ -30,7 +33,7 @@ import { Session } from './session'
 import { installAds } from './ads'
 import { Remotes } from './remotes'
 import { boost } from '../player.js'
-import { HOTBAR_SLOTS, HubState, RARITY, cash, depthText, perSecond, petIncome, petName } from './state'
+import { HOTBAR_SLOTS, HubState, RARITY, cash, depthText, perSecond, petName } from './state'
 
 const STRIDE = 1.9 // m per footstep, half of ANIM.locomotion.strideDistance
 const STEP_SOUND = { grass: 'stepGrass', gravel: 'stepGravel', wood: 'stepWood' } as const
@@ -127,25 +130,37 @@ export function createGameplay(scene: Scene, hub: Hub, camera: PerspectiveCamera
     if (diveHud.open) diveHud.onClose()
   })
 
+  let discovered = 0 // a layer still to be celebrated
+  let toughen = false // knocked out for want of weights: the way to the gym is shown until the next jump
+
   // --- What gets announced ----------------------------------------------------------
   const tell = (text: string, color = '#ffffff'): void => (dive.active ? diveHud.news(text, color) : toast(text))
   session.game.on((e) => {
     switch (e.type) {
       case 'hatched': {
         const { rarity } = petKind(e.pet.id)
-        return tell(`${e.isNew ? 'NEW! ' : ''}${petName(e.pet)} hatched! ${perSecond(petIncome(e.pet))}`, RARITY[rarity].color)
+        return tell(`${e.isNew ? 'NEW! ' : ''}${petName(e.pet)} hatched! ${perSecond(petPays(session.save, e.pet))}`, RARITY[rarity].color)
       }
       case 'left':
         return tell(`${petName(e.pet)} moved out and left you ${cash(e.gift)}`)
       case 'merged':
-        return toast(`${petName(e.pet)}! ${perSecond(petIncome(e.pet))}`)
+        return toast(`${petName(e.pet)}! ${perSecond(petPays(session.save, e.pet))}`)
       case 'item':
         return toast(`${WINS_SHOP[e.i].name.split(':')[0]} is yours!`)
       case 'tool':
         return toast(`${WORLDS[e.world].tool.name}: press Q or its button while you fall`)
       case 'trip':
         return toast(e.egg ? `It found a ${eggKind(e.egg.id).name}!` : 'It came back')
+      case 'dive':
+        toughen = e.result.out && progress.needsWeights
+        if (e.result.dare) window.setTimeout(() => toast(`Daredevil badge: ${LAYERS[e.result.layer].name}!`), 900)
+        return
       case 'opened':
+        // The first new layer gets the screen to itself, once the results are closed.
+        if (isFree(e.layer - 1)) {
+          discovered = e.layer
+          return
+        }
         window.setTimeout(() => {
           audio.play('Mythic', 0.8)
           big(`${LAYERS[e.layer].name} is open!`, LAYERS[e.layer].world !== LAYERS[e.layer - 1].world ? `A new world: ${WORLDS[LAYERS[e.layer].world - 1].name}` : LAYERS[e.layer].mechanic)
@@ -198,6 +213,11 @@ export function createGameplay(scene: Scene, hub: Hub, camera: PerspectiveCamera
     const free = state.hotbar.some(Boolean) ? state.freeStation() : -1
     if (free >= 0) return { text: 'Place your egg on a hatching slot!', at: stationAt[free] }
     if (state.rate > 0 && state.bank >= state.store * 0.5) return { text: "Collect your pets' money!", at: COLLECTOR }
+    // The first goals of all lead to the weights by themselves.
+    if (toughen && (progress.goal === 'free' || progress.goal === 'dive-deeper')) {
+      if (progress.canUpgrade) return { text: progress.nextText, at: PAD }
+      if (!progress.atCap) return { text: 'Train with your weight to survive deeper!', at: RACK }
+    }
     return null
   }
   // Walking off closes the results too. Keys still held from the dive do not count.
@@ -286,6 +306,13 @@ export function createGameplay(scene: Scene, hub: Hub, camera: PerspectiveCamera
       dive.update(dt, real)
       results(real)
       diveHud.tick(real)
+      if (dive.active) toughen = false
+      else if (discovered && !diveHud.open) {
+        audio.play('Mythic', 0.8)
+        effects.burst(p.x, p.y + 1.5, p.z, LAYER_LOOKS[discovered].light, 2)
+        big(`New layer discovered: ${LAYERS[discovered].name}!`, LAYERS[discovered].mechanic)
+        discovered = 0
+      }
       const near = p.y > -HUB_DEPTH
       if (near !== hub.group.visible) for (const o of hubThings) o.visible = near
       collector.update(real, p.x, p.y, p.z, camera)

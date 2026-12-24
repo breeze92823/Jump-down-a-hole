@@ -769,6 +769,10 @@
   margin-bottom: 10px;
   font: 500 16px/1.35 'Fredoka', sans-serif;
 }
+.menu .need .danger {
+  margin: 8px 0 4px;
+  color: #ffb08a;
+}
 .menu .need.end {
   margin-bottom: 10px;
   background: linear-gradient(#a8465c, #7a2a44);

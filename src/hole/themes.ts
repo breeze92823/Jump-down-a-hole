@@ -1,4 +1,4 @@
-import { buildThemeArt } from './art'
+import { buildGlimpse, buildThemeArt } from './art'
 import type { Theme } from './art'
 import { LAYERS } from './balance'
 import type { Kind } from './kit'
@@ -197,7 +197,7 @@ const fractures = (t: Theme): Partial<Record<Kind, Fracture>> => {
 }
 
 export const LAYER_LOOKS: LayerLook[] = [
-  ROOT_HOLLOW,
+  { ...ROOT_HOLLOW, glimpse: { name: LAYERS[1].name, color: DEFS[0].text, build: () => buildGlimpse(DEFS[0].theme) } },
   ...DEFS.map((d, i): LayerLook => {
     const index = i + 1
     const { fog, text, bar, streak, mote, music, rules, theme } = d

@@ -16,7 +16,7 @@ import { RELICS_FROM, discoveriesIn, eggId, eggKind, landmarkSlot } from './cata
 import { Debris } from './debris'
 import { FALL, bounceSpeed, fallStep, speedAfterSmash, speedOf, terminalOf } from './fall'
 import type { Velocity } from './fall'
-import { bossWaits, masteryOf, owns, teamHelp } from './game'
+import { bossTired, masteryOf, owns, teamHelp } from './game'
 import type { DiveOutcome } from './game'
 import type { DiveHud } from './hud'
 import { DRAFT, FIELD, PORTAL_RADIUS, RING_RADIUS, THORN, VINE_LENGTH, WEDGES } from './kit'
@@ -112,7 +112,7 @@ export class Dive {
   private rareNext = 0
   private touchedAt = 0 // m, where something was last touched
   private breath = 1 // what is left of the brake
-  private news = { distance: false, best: false }
+  private news = { distance: false, best: false, deep: false }
   private mark: Mesh
   private pillar: Mesh
   private rope: Mesh
@@ -139,6 +139,7 @@ export class Dive {
     this.prepare()
     // Another checkpoint, another save: another shaft. Never under the feet of someone falling.
     progress.session.game.on((e) => (e.type === 'start' || e.type === 'opened' || e.type === 'loaded') && this.refresh())
+    progress.on((e) => e.type === 'boss' && this.refresh())
   }
   private stale = false
   private refresh(): void {
@@ -188,7 +189,7 @@ export class Dive {
     const { save } = this.progress
     const layer = save.start
     this.enter(layer)
-    const boss = layer === save.layer && bossWaits(save)
+    const boss = this.progress.facesBoss
     const { from } = LAYERS[layer]
     const relics: number[] = []
     for (let i = RELICS_FROM; i < discoveriesIn(layer); i++) if (!save.found.includes(`${layer}.${i}`)) relics.push(i)
@@ -199,7 +200,7 @@ export class Dive {
 
   private begin(): void {
     const { session, save } = this.progress
-    const boss = save.start === save.layer && bossWaits(save)
+    const boss = this.progress.facesBoss
     const no = session.do({ do: 'dive', boss })
     if (no) console.warn('[dive]', no)
     const { layer, seed } = save.dive!
@@ -214,7 +215,7 @@ export class Dive {
     this.rareLeft = this.meter = this.slowLeft = this.smallLeft = this.shieldLeft = this.bootsLeft = this.toolIn = 0
     this.chains.length = this.trail.length = 0
     this.rewound = this.secretNear = false
-    this.news.distance = this.news.best = false
+    this.news.distance = this.news.best = this.news.deep = false
     this.lastY = this.touchedAt = player.position.y
     this.breath = 1
     player.shaft = this.shaft
@@ -223,13 +224,15 @@ export class Dive {
     this.hud.begin(run, LAYERS[layer].name, this.look, save)
     if (boss) {
       this.boss?.dispose()
-      this.boss = new Boss(this.world.group, this.material, LAYERS[layer].world - 1, Math.min(4, save.bossTries), this.look.light)
+      this.boss = new Boss(this.world.group, this.material, LAYERS[layer].world - 1, bossTired(save), this.look.light)
       this.hud.boss(this.boss.name, 0)
       this.hud.big(this.boss.name.toUpperCase())
       this.audio.play('growl', 1, 0.8)
     } else this.hud.news(`Bounty: ${run.bounty.text}`, '#ffd84a')
+    const danger = this.progress.danger(layer)
     if (save.dives < 2) this.hud.hint(save.dives ? 'fast' : 'steer')
     else if (save.reach[layer] === 0 && layer) this.hud.say(this.look.rules.hint)
+    else if (danger) this.hud.say(`${danger.word}! Weights: ${danger.have} of ${danger.of} recommended`)
   }
   private get magnet(): number {
     return MAGNET.base + MAGNET.perLevel * this.progress.lines.magnet
@@ -415,10 +418,10 @@ export class Dive {
     if (it.kind === 'gate') return this.clear()
     const t = it.target
     const off = t ? Math.hypot(p.x - t.x, p.z - t.z) : Infinity
-    const perfect = off < RUN.perfect && speed > RUN.safe
+    const perfect = off < RUN.perfect && speed > run.softSpeed
     const centre = t ? clamp(1 - off / t.r, 0, 1) : 0.2
     const soft = it.kind === 'sap' || this.bootsLeft > 0
-    const damage = run.land(soft ? Math.min(speed, RUN.safe) : speed, centre, perfect)
+    const damage = run.land(soft ? Math.min(speed, run.softSpeed) : speed, centre, perfect)
     this.audio.play(it.kind === 'sap' ? 'sap' : 'land', 0.8, 1 - Math.min(0.3, speed * 0.01))
     this.fx.dust(p.x, p.y, p.z, 8 + speed * 0.3, 0.8 + speed * 0.03, '#e0c49c')
     this.world.shake(it, 0.25)
@@ -588,9 +591,14 @@ export class Dive {
       this.audio.play('goal', 0.6)
       this.fx.burst(p.x, p.y, p.z, '#ffee3a', 1.6)
     }
+    if (!this.news.deep && run.tooDeep) {
+      this.news.deep = true
+      this.hud.news('Danger zone! Resting no longer heals', '#ff7a5c')
+      this.audio.play('growl', 0.5, 1.2)
+    }
     if (!this.news.distance && run.left > 0 && run.reach > 0.5 && this.world.length - run.fallen < 125) {
       this.news.distance = true
-      this.hud.news(`${depthText(run.left)} to ${LAYERS[this.look.index + 1]?.name ?? 'the end'}!`, '#ffd84a')
+      this.hud.news(`${depthText(run.left)} to ${LAYERS[this.look.index + 1]?.name ?? 'the end'}!`, this.look.glimpse?.color ?? '#ffd84a')
       this.audio.play('Rare', 0.5)
     }
   }
@@ -1067,7 +1075,7 @@ export class Dive {
       else if (it.kind === 'heart') {
         const beat = 0.35 + Math.max(0, Math.sin(this.time * 2.6)) ** 6 * 0.4
         for (const s of [-1, 1]) fx.flare(it.x, it.y - 5, it.z + s * 5.4, 9, light, beat)
-      } else if (it.kind === 'gate') for (let i = 0; i < 5; i++) fx.flare(Math.sin(i * 1.26 + 0.3) * 13, it.y + 0.8, Math.cos(i * 1.26 + 0.3) * 13, 14, light, 0.32)
+      } else if (it.kind === 'gate') for (let i = 0; i < 5; i++) fx.flare(Math.sin(i * 1.26 + 0.3) * 13, it.y + 0.8, Math.cos(i * 1.26 + 0.3) * 13, 14, light, this.look.glimpse ? 0.12 : 0.32)
       else if (it.kind === 'draft' && Math.random() < 0.55 * fx.particleScale && d > -60) fx.rise(it.x, it.y, it.z, DRAFT.radius, '#e8ffd0')
       else if (it.kind === 'vine') fx.flare(it.x, it.y - VINE_LENGTH - 0.4, it.z, 3, '#d8ff5a', 0.5)
     }

@@ -1,8 +1,8 @@
-import { DIVE, LAYERS } from './balance'
+import { DARE, LAYERS } from './balance'
 import type { Tally } from './catalog'
-import { divePay, layerEnd, shownDepth } from './economy'
+import { carryShare, divePay, layerEnd, perilAt, restAt, safeReach, shownDepth, strainAt, toughnessGate } from './economy'
 import { speedOf } from './fall'
-import { bountyOf, guard, lootFactor, owns, parOf, teamHelp } from './game'
+import { bountyOf, gritOf, guard, hpCap, lootFactor, owns, parOf, teamHelp } from './game'
 import type { DiveReport, Egg, Save } from './game'
 
 // The rules of one dive while it lasts: health, damage, combo, loot. Pure:
@@ -44,12 +44,13 @@ export class Run {
   private readonly toughness: number
   private readonly speed: number
   private safe = 0 // s
+  private taken = 0 // all damage, in shares of max health, also what went beyond the last bit
+  private rested = 0 // the same for healing
 
   constructor(readonly layer: number, private save: Save, seed: number, readonly boss: boolean) {
     this.maxHealth = this.health = save.hp
     this.bounty = bountyOf(seed)
-    const grit = Math.min(boss ? save.bossTries : save.tries, DIVE.gritTries - 1) * DIVE.gritPerTry * (boss ? 2 : 1)
-    this.toughness = (guard(layer, save.hp) * (1 + teamHelp(save, 'armour'))) / (1 - grit)
+    this.toughness = (guard(layer, save.hp) * (1 + teamHelp(save, 'armour'))) / (1 - gritOf(save, layer, boss))
     this.speed = speedOf(layer)
     this.comboTime = RUN.comboTime * (1 + teamHelp(save, 'combo') + 0.02 * save.lines.combo + (owns(save, 'Long Combo') ? 0.35 : 0))
     this.regen = RUN.regen * (1 + teamHelp(save, 'heal') * 3)
@@ -79,7 +80,7 @@ export class Run {
   pay(knockedOut: boolean): number {
     const reach = this.boss ? Math.max(this.reach, this.hits / 3) : this.reach
     const combo = Math.min(1, this.points / (parOf(this.layer) * Math.max(0.15, this.reach)))
-    return Math.round(divePay(this.layer, this.save.lines, { kind: this.boss ? 'boss' : 'push', reach, combo, knockedOut, bounty: this.bountyDone }) * lootFactor(this.save))
+    return Math.round(divePay(this.layer, this.save.lines, { kind: this.boss ? 'boss' : 'push', reach, combo, knockedOut, bounty: this.bountyDone }) * lootFactor(this.save) * carryShare(this.layer, this.save.toughness))
   }
 
   fallTo(metres: number): void {
@@ -108,50 +109,80 @@ export class Run {
 
   // From percent of a newcomer's health to this player's points.
   private points100(percent: number): number {
-    return Math.round((percent * (1 + RUN.deeper * this.reach) * this.maxHealth) / 100 / this.toughness)
+    return Math.round((percent * (1 + RUN.deeper * this.reach) * strainAt(this.layer, this.save.toughness, this.reach) * this.maxHealth) / 100 / this.toughness)
   }
   // Damage of a landing at `speed`. centre: 0 = the platform's edge, 1 = dead centre.
   landingDamage(speed: number, centre: number): number {
-    return this.points100(Math.max(0, speed / this.speed - RUN.safe) * RUN.damage * (1 - (1 - RUN.centre) * centre))
+    return this.points100(Math.max(0, speed / this.speed - this.softSpeed) * RUN.damage * (1 - (1 - RUN.centre) * centre))
   }
   // Bursting through something big. Never the last bit of health: that takes a landing.
   crash(speed: number): number {
     const damage = Math.max(0, Math.min(Math.ceil(this.health) - 1, Math.round(this.landingDamage(speed, 0) * RUN.smash)))
     this.health -= damage
+    this.taken += damage / this.maxHealth
     return damage
   }
   land(speed: number, centre: number, perfect: boolean): number {
     if (perfect) return 0
-    const damage = Math.min(this.health, this.landingDamage(speed, centre))
+    const damage = this.suffer(this.landingDamage(speed, centre))
     this.health -= damage
     this.safe = RUN.mercy
     return damage
+  }
+  // Landings up to this speed never hurt, m/s in the first layer.
+  get softSpeed(): number {
+    return RUN.safe - DARE.soft * perilAt(this.layer, this.save.toughness, this.reach)
+  }
+  // Takes what is left at most, but remembers all of it.
+  private suffer(points: number): number {
+    this.taken += points / this.maxHealth
+    return Math.min(this.health, points)
+  }
+  // Deeper than the weights are good for: rests stop healing, everything hurts more.
+  get tooDeep(): boolean {
+    return this.reach > safeReach(this.layer, this.save.toughness)
+  }
+  // How many more weights, trained, would have been enough for the very same dive.
+  // 0 = the ones there are, trained to the end; null = the recommended ones would not have been either.
+  get rescue(): number | null {
+    const { layer, save, reach } = this
+    const now = guard(layer, save.hp) / strainAt(layer, save.toughness, reach)
+    for (let n = 0; n <= Math.max(0, toughnessGate(layer) - save.toughness); n++) {
+      const then = guard(layer, hpCap(save.toughness + n)) / strainAt(layer, save.toughness + n, reach)
+      if ((this.taken * now) / then < 1 + this.rested) return n
+    }
+    return null
   }
   // Hazards, in percent. Returns the damage done, 0 while still protected.
   hurt(percent: number): number {
     if (this.safe > 0) return 0
     this.safe = RUN.mercy
     this.combo = this.comboLeft = 0
-    const damage = Math.min(this.health, this.points100(percent))
+    const damage = this.suffer(this.points100(percent))
     this.health -= damage
     return damage
   }
   // Heat and cold: slow, steady, and the combo lives.
   burn(percent: number): number {
-    const damage = Math.min(this.health, Math.max(1, this.points100(percent)))
+    const damage = this.suffer(Math.max(1, this.points100(percent)))
     this.health -= damage
     return damage
   }
   // Up again after a knock-out.
   rise(share: number): void {
     this.health = Math.max(1, Math.round(this.maxHealth * share))
+    this.rested += share
     this.safe = 2
   }
 
   // True when a combo of 3 or more just ran out.
   update(dt: number, standing: boolean): boolean {
     this.safe -= dt
-    if (standing) this.health = Math.min(this.maxHealth, this.health + this.maxHealth * this.regen * dt)
+    if (standing) {
+      const before = this.health
+      this.health = Math.min(this.maxHealth, before + this.maxHealth * this.regen * restAt(this.layer, this.save.toughness, this.reach) * dt)
+      this.rested += (this.health - before) / this.maxHealth
+    }
     if (!this.combo) return false
     this.comboLeft -= dt
     if (this.comboLeft > 0) return false

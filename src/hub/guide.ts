@@ -13,8 +13,8 @@ const BEDS = { z: 53.2 } // the gravel between the decks and the hatching beds
 const toHub = (p: Point): Point => plotToHub(LOCAL_PLOT, p.x, p.z)
 const HOLE_EDGE = toHub({ x: 0, z: HOLE.rim - 0.4 })
 const PATH_DOOR = toHub({ x: 0, z: PLOT.deckGym.z0 - 1 })
-const RACK = toHub(PLOT.trainSpot)
-const PAD = toHub(PLOT.upgradePad)
+export const RACK = toHub(PLOT.trainSpot)
+export const PAD = toHub(PLOT.upgradePad)
 
 // White chevrons on the ground, flowing from the player to the current goal.
 export const COLLECTOR = toHub(PLOT.collectorPad)

@@ -1,9 +1,9 @@
 import { CircleGeometry, DoubleSide, DynamicDrawUsage, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Quaternion, Vector3 } from 'three'
-import type { BufferGeometry, Material } from 'three'
+import type { BufferGeometry, Material, Sprite } from 'three'
 import { RAPIER, addFixed, world } from '../physics.js'
-import { neon } from '../propkit.js'
+import { label, neon } from '../propkit.js'
 import { HOLE, RING } from '../hub/layout'
-import { DOOR, KIT, ROOM, WALL_HEIGHT } from './kit'
+import { DOOR, GLIMPSE, KIT, ROOM, WALL_HEIGHT } from './kit'
 import type { Kind, KindRule } from './kit'
 import type { LayerArt, LayerLook } from './layer'
 import { SECTION, buildShaft, coinsOf, piecesOf } from './sections'
@@ -19,6 +19,7 @@ const SIDE = TAU / RING.sides
 const UP = new Vector3(0, 1, 0)
 const WALL_HALF = 60 // m of wall collider that follows the player
 const BEHIND = 34 // m kept above the player
+const NAME_ABOVE = 9 // m above the floor hangs the name of the next layer
 const SOLID_AHEAD = 70 // m below the player that has colliders
 
 type Collider = ReturnType<typeof addFixed>
@@ -91,6 +92,7 @@ export class ShaftWorld {
   private eyeGroup = new Group()
   private bestLine: Mesh
   private cap: Mesh
+  private glimpse: { group: Group; name: Sprite } | null = null // of the layer below, through the floor
   private wallColliders: { x: number; z: number; collider: Collider }[] = []
   private wallAt = 0
   private roomColliders: Collider[] = []
@@ -147,6 +149,17 @@ export class ShaftWorld {
     this.group.add(this.bestLine)
     this.cap = new Mesh(new CircleGeometry(HOLE.rim + 2, RING.sides).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: look.fog, side: DoubleSide }))
     this.group.add(this.cap)
+    if (look.glimpse) {
+      const group = pair(look.glimpse.build())
+      group.position.y = -length
+      // Amber grown over the gaps: seen through, but solid.
+      const amber = new Mesh(new CircleGeometry(HOLE.rim + 0.4, RING.sides).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: look.light, transparent: true, opacity: 0.16, depthWrite: false }))
+      amber.position.y = -0.25
+      const name = label(look.glimpse.name, 5, { color: look.glimpse.color, outline: '#2a160c' }) as Sprite
+      name.position.y = NAME_ABOVE
+      group.add(amber, name)
+      this.glimpse = { group, name }
+    }
 
     const half = HOLE.apothem * Math.tan(SIDE / 2) + 0.6
     this.wallAt = -0.6 - WALL_HALF
@@ -163,6 +176,7 @@ export class ShaftWorld {
     for (const c of this.roomColliders) world!.removeCollider(c, false)
     for (const w of this.wallColliders) world!.removeCollider(w.collider, false)
     this.group.removeFromParent()
+    this.glimpse?.name.material.map?.dispose()
     this.group.traverse((o) => {
       const m = o as Mesh
       if (!m.geometry) return
@@ -358,6 +372,8 @@ export class ShaftWorld {
     for (const [kind, batch] of this.batches) if (batch.dirty && batch.meshes.length) this.fill(kind, batch, py)
     this.eyeGroup.visible = this.eyes.open > 0.02
     if (this.eyeGroup.visible) this.eyeGroup.scale.set(1, this.eyes.open, 1)
+    // The name makes way before the player gets there.
+    if (this.glimpse?.group.visible) this.glimpse.name.material.opacity = Math.min(1, Math.max(0, (py + this.length - NAME_ABOVE - 10) / 16))
   }
 
   private move(it: Item, dt: number, py: number): void {
@@ -516,7 +532,9 @@ export class ShaftWorld {
       mesh.visible = mesh.count > 0
       mesh.instanceMatrix.needsUpdate = true
     }
-    this.cap.position.y = -to * WALL_HEIGHT - 1.5
+    const below = !!this.glimpse && to * WALL_HEIGHT >= this.length
+    if (this.glimpse) this.glimpse.group.visible = below
+    this.cap.position.y = (below ? -this.length - GLIMPSE : -to * WALL_HEIGHT) - 1.5
     this.rooms[this.shaft.room.index].visible = count.door > 0
   }
 

@@ -79,6 +79,7 @@ export const VINE_LENGTH = 9 // m from the anchor to the grip
 // A gust carries a player for so many seconds in all, then dies down: nobody hangs in it for ever.
 export const DRAFT = { radius: 4, height: 24, lasts: 1.8 }
 export const WALL_HEIGHT = 20 // m per wall segment
+export const GLIMPSE = 2 * WALL_HEIGHT // m of the next layer that can be seen through a floor
 export const DOOR = { top: 6.6, bottom: 13.4 } // m below its segment's top, always on side 0
 export const ROOM = { half: 5.5, depth: 11, height: 6.8 } // behind the doorway
 export const WEDGES = 9 // slices a disc breaks into
