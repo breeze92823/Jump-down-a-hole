@@ -31,7 +31,7 @@ export class Session {
 
   constructor() {
     this.game = new Game(fresh())
-    this.game.on((e) => e.type === 'dive' && (this.last = e.result))
+    this.game.on((e) => (e.type === 'dive' || e.type === 'leg') && (this.last = e.result))
     this.net = new Net({
       save: (save, at, why) => this.fromServer(save, at, why),
       guest: (at) => this.setClock(at),

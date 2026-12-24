@@ -783,6 +783,7 @@ export function buildGlimpse(t: Theme): Model {
 }
 
 // --- All of it ----------------------------------------------------------------------------------
+export const buildThemeWalls = (t: Theme): Omit<LayerArt['walls'], 'door'> => ({ top: buildWall('top', t), a: buildWall('a', t), b: buildWall('b', t) })
 export function buildThemeArt(t: Theme): LayerArt {
   const beamModel = (w: number, l: number, h: number, seed: number, breaks: boolean): Model => {
     const [b, g] = [new ShapeBuilder(), new ShapeBuilder()]
@@ -807,7 +808,7 @@ export function buildThemeArt(t: Theme): LayerArt {
   }
   return {
     models,
-    walls: { top: buildWall('top', t), a: buildWall('a', t), b: buildWall('b', t), door: buildWall('door', t) },
+    walls: { ...buildThemeWalls(t), door: buildWall('door', t) },
     rooms: [0, 1, 2].map((i) => buildRoom(i, [...t.wall, t.patch[0]], [t.body[0], ...t.wall.slice(0, 2)], t.light)),
     eyes: buildEyes(t.dark, t.light),
     shards: Object.fromEntries(SHARDS.map((k) => [k, buildShard(k)])) as Record<Shard, BufferGeometry>,

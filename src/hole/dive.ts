@@ -2,7 +2,7 @@ import { BoxGeometry, Color, CylinderGeometry, MathUtils, Mesh, MeshBasicMateria
 import type { Material, Scene } from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { SPAWN, SPAWN_FACING } from '../config.js'
-import { cameraMood, syncYawToPlayer } from '../camera.js'
+import { cameraMood, getYaw, syncYawToPlayer } from '../camera.js'
 import { inputState } from '../input.js'
 import { place, player, resetPlayer, setDown } from '../player.js'
 import type { HubAudio } from '../hub/audio'
@@ -25,7 +25,9 @@ import { Loot } from './loot'
 import { HoleMusic } from './music'
 import { hideDeathScreen, showDeathScreen } from '../bloxity.js'
 import { RUN, Run } from './run'
+import type { Carried } from './run'
 import { SECTION } from './sections'
+import { DROP_SPEED, Shortcut } from './shortcut'
 import { LAYER_LOOKS } from './themes'
 import { TOOL } from './tools'
 import { ShaftWorld } from './world'
@@ -39,6 +41,8 @@ const BODY = 0.9 // m from the feet to the middle of the body
 const DEATH_MOST = 20 // s: the death screen never holds a player longer
 const KNOCKOUT = 1.05 // s from running out of health to the results
 const CLEARED = 2.4 // s to enjoy the end of the layer
+const PASSED = 1.1 // s in a floor on the long way before the next layer
+const DROP_ROOM = 12 // m from the middle the drop allows
 const FADE = 0.28 // s, matches .fade in hud.css
 const NOTE = 2 ** (1 / 12)
 const SCALE = [0, 2, 4, 5, 7, 9, 11, 12] // semitones of a run of coins, up to an octave: higher gets shrill
@@ -50,7 +54,8 @@ const CONTROL = 0.08 // per Air Control level
 const ORB = { slow: 3.2, small: 6, shield: 7 } // s
 const RIDE = { time: 3.4, speed: 27, turn: 1.5 } // s, m/s down, rad/s round
 
-type Phase = 'idle' | 'run' | 'out' | 'rise' | 'cleared' | 'results'
+// drop = past the old layers, passed = through a layer's floor on the long way
+type Phase = 'idle' | 'drop' | 'run' | 'passed' | 'out' | 'rise' | 'cleared' | 'results'
 type Contact = 'stop' | 'pass' | 'bounce'
 interface Swing {
   item: Item
@@ -82,6 +87,10 @@ export class Dive {
   debris!: Debris
   view = 190 // m drawn below the player, from the quality settings
   boss: Boss | null = null
+  readonly shortcut: Shortcut
+  // What the layers of the long way brought so far.
+  private legs: DiveOutcome[] = []
+  private dropping = 0 // layer the drop is passing
   run: Run | null = null
   // Where to go next, for the guide's chevrons (Hub guide.ts).
   guide: { x: number; y: number; z: number } | null = null
@@ -123,6 +132,8 @@ export class Dive {
 
   constructor(private scene: Scene, private material: Material, private progress: Progress, private hubState: HubState, private fx: Effects, private audio: HubAudio, private hud: DiveHud) {
     this.music = new HoleMusic(audio)
+    this.shortcut = new Shortcut(material)
+    scene.add(this.shortcut.group)
     // The green cross where the player will land
     const arm = (turn: number): BoxGeometry => new BoxGeometry(1.3, 0.03, 0.22).rotateY(turn) as BoxGeometry
     this.mark = new Mesh(mergeGeometries([arm(Math.PI / 4), arm(-Math.PI / 4)]), new MeshBasicMaterial({ color: '#7dff8a', depthTest: false, transparent: true }))
@@ -139,7 +150,10 @@ export class Dive {
     this.prepare()
     // Another checkpoint, another save: another shaft. Never under the feet of someone falling.
     progress.session.game.on((e) => (e.type === 'start' || e.type === 'opened' || e.type === 'loaded') && this.refresh())
-    progress.on((e) => e.type === 'boss' && this.refresh())
+    progress.on((e) => {
+      // Another weight can turn a layer into a shortcut.
+      if (e.type === 'boss' || (e.type === 'weight' && this.shortcut.passed !== progress.way)) this.refresh()
+    })
   }
   private stale = false
   private refresh(): void {
@@ -167,13 +181,13 @@ export class Dive {
   }
 
   get active(): boolean {
-    return this.phase === 'run' || this.phase === 'out' || this.phase === 'rise' || this.phase === 'cleared'
+    return this.phase !== 'idle' && this.phase !== 'results'
   }
   get knockedOut(): boolean {
     return this.phase === 'out'
   }
   get falling(): boolean {
-    return this.active && this.phase !== 'rise' && (this.phase === 'out' || !!this.swing || !!this.trip || (!player.grounded && player.velocity.y < -4))
+    return this.active && this.phase !== 'rise' && (this.phase === 'out' || this.phase === 'drop' || !!this.swing || !!this.trip || (!player.grounded && player.velocity.y < -4))
   }
   // -1 braking .. 0 .. 1 diving, for the avatar's pose
   get steep(): number {
@@ -187,13 +201,21 @@ export class Dive {
   private prepare(): void {
     this.stale = false
     const { save } = this.progress
-    const layer = save.start
+    const layer = this.progress.way
+    this.build(layer, save.next, this.progress.facesBoss && layer === save.start)
+    this.shortcut.lay(layer, save.next)
+    this.shortcut.group.visible = layer > 0
+    if (layer) this.world.sleep()
+  }
+  private build(layer: number, seed: number, boss: boolean): void {
+    const { save } = this.progress
     this.enter(layer)
-    const boss = this.progress.facesBoss
+    this.dark.set(this.look.fog)
     const { from } = LAYERS[layer]
     const relics: number[] = []
     for (let i = RELICS_FROM; i < discoveriesIn(layer); i++) if (!save.found.includes(`${layer}.${i}`)) relics.push(i)
-    this.world.rebuild(save.next, save.clears[layer] ? 0.6 + masteryOf(save, layer) * 0.2 : save.reach[layer] * 0.6, this.loot, relics, boss)
+    this.world.group.visible = true
+    this.world.rebuild(seed, save.clears[layer] ? 0.6 + masteryOf(save, layer) * 0.2 : save.reach[layer] * 0.6, this.loot, relics, boss)
     this.world.setBest(save.best >= from && save.layer === layer ? save.reach[layer] * this.world.length : 0)
     this.debris.clear()
   }
@@ -203,10 +225,29 @@ export class Dive {
     const boss = this.progress.facesBoss
     const no = session.do({ do: 'dive', boss })
     if (no) console.warn('[dive]', no)
-    const { layer, seed } = save.dive!
-    const run = (this.run = new Run(layer, save, seed, boss))
-    this.loot.magnet = this.magnet
     if (this.hubState.selected >= 0) this.hubState.select(this.hubState.selected) // eggs in the hand stay in the bag
+    this.legs = []
+    player.shaft = this.shaft
+    document.body.classList.add('in-hole')
+    this.audio.play('whoosh', 0.8)
+    this.startLayer(null)
+    const { layer, passed } = save.dive!
+    if (!passed) return this.greet()
+    // Past everything that is trained for already.
+    while (this.shortcut.buildOne());
+    this.phase = 'drop'
+    this.dropping = -1
+    this.world.sleep()
+    this.shortcut.loot.magnet = this.magnet * 1.4
+    this.hud.news(layer === save.dive!.to ? 'Shortcut!' : `Shortcut to ${LAYERS[layer].name}!`, '#ffe27a')
+  }
+  // The start of a layer: the first one of a jump, or the next on the long way.
+  private startLayer(above: Carried | null): void {
+    const { save } = this.progress
+    const { layer, to, seed, passed } = save.dive!
+    const boss = save.dive!.boss && layer === to
+    const run = (this.run = new Run(layer, save, seed, boss, passed, above))
+    this.loot.magnet = this.magnet
     this.phase = 'run'
     this.t = 0
     this.on = null
@@ -218,11 +259,14 @@ export class Dive {
     this.news.distance = this.news.best = this.news.deep = false
     this.lastY = this.touchedAt = player.position.y
     this.breath = 1
-    player.shaft = this.shaft
-    document.body.classList.add('in-hole')
-    this.audio.play('whoosh', 0.8)
-    this.hud.begin(run, LAYERS[layer].name, this.look, save)
-    if (boss) {
+    this.hud.begin(run, LAYERS[layer].name, this.look, save, this.legs.reduce((n, l) => n + l.money, 0))
+  }
+  // What the player should know about this layer, once it can be seen.
+  private greet(): void {
+    const { save } = this.progress
+    const run = this.run!
+    const { layer } = run
+    if (run.boss) {
       this.boss?.dispose()
       this.boss = new Boss(this.world.group, this.material, LAYERS[layer].world - 1, bossTired(save), this.look.light)
       this.hud.boss(this.boss.name, 0)
@@ -230,9 +274,71 @@ export class Dive {
       this.audio.play('growl', 1, 0.8)
     } else this.hud.news(`Bounty: ${run.bounty.text}`, '#ffd84a')
     const danger = this.progress.danger(layer)
-    if (save.dives < 2) this.hud.hint(save.dives ? 'fast' : 'steer')
+    const { to } = save.dive!
+    if (layer < to && !this.legs.length) this.hud.say(`The long way: no shortcut past ${LAYERS[layer].name} without its weights (${danger ? `${danger.have} of ${danger.of}` : 'trained'})`)
+    else if (this.legs.length) this.hud.say('Resting does not heal on the long way')
+    else if (save.dives < 2) this.hud.hint(save.dives ? 'fast' : 'steer')
     else if (save.reach[layer] === 0 && layer) this.hud.say(this.look.rules.hint)
     else if (danger) this.hud.say(`${danger.word}! Weights: ${danger.have} of ${danger.of} recommended`)
+  }
+  // Down here at once, at the top of the shaft, still falling.
+  private arrive(): void {
+    const p = player.position
+    const r = Math.max(1, Math.hypot(p.x, p.z) / DROP_ROOM)
+    player.facing = getYaw() - Math.PI // the camera keeps looking the same way
+    player.held = false
+    setDown(p.x / r, -3, p.z / r)
+    player.velocity.y = -12
+    this.lastY = this.touchedAt = -3
+    this.world.group.visible = true
+    this.hud.fade(false)
+  }
+  private dropped(dt: number): void {
+    const p = player.position
+    const { shortcut } = this
+    const depth = -p.y
+    const layer = shortcut.layerAt(depth)
+    const look = LAYER_LOOKS[layer]
+    if (layer !== this.dropping) {
+      this.dropping = layer
+      this.dark.set(look.fog)
+      if (layer) {
+        this.audio.play('whoosh', 0.6, 1 + layer * 0.02)
+        this.fx.kick(0.25)
+      }
+    }
+    this.hud.passing(LAYERS[layer].name, look.text, layer, shortcut.through(depth))
+    this.rushing(dt)
+    const left = (shortcut.length - depth) / DROP_SPEED
+    if (left < FADE) this.hud.fade(true)
+    if (left > 0) return
+    shortcut.group.visible = false
+    this.dark.set(this.look.fog)
+    this.phase = 'run'
+    this.t = 0
+    this.arrive()
+    this.hud.place(LAYERS[this.look.index].name, this.look.text)
+    this.greet()
+  }
+  // Through the floor: this layer is paid, the next one begins with what is left of the health.
+  private goOn(): void {
+    const { session, save } = this.progress
+    const run = this.run!
+    const late = this.loot.gather()
+    for (let i = 0; i < late; i++) run.coin()
+    run.count('coins', late)
+    session.last = null
+    const no = session.do({ do: 'leg', ...run.report(false) })
+    const result = session.last as DiveOutcome | null
+    if (no || !result || !save.dive) {
+      console.warn('[dive] no way on:', no)
+      return this.finish(false)
+    }
+    this.legs.push(result)
+    this.build(save.dive.layer, save.dive.seed, save.dive.boss && save.dive.layer === save.dive.to)
+    this.arrive()
+    this.startLayer(run.carried)
+    this.greet()
   }
   private get magnet(): number {
     return MAGNET.base + MAGNET.perLevel * this.progress.lines.magnet
@@ -243,6 +349,15 @@ export class Dive {
 
   // --- Called by player.js inside a physics tick ---------------------------------
   private fall(dt: number, x: number, z: number, v: Velocity): void {
+    if (this.phase === 'drop') {
+      const { x: px, z: pz } = player.position
+      const out = Math.max(0, Math.hypot(px, pz) - DROP_ROOM)
+      const k = Math.min(1, dt * 5)
+      v.y += (-DROP_SPEED - v.y) * k
+      v.x += (x * FALL.steer * 1.3 - px * out * 0.6 - v.x) * k
+      v.z += (z * FALL.steer * 1.3 - pz * out * 0.6 - v.z) * k
+      return
+    }
     let lift = 0
     const p = player.position
     for (const it of this.world.items) {
@@ -535,6 +650,12 @@ export class Dive {
     if (this.phase === 'run') {
       if (p.y > -START / 2) this.finish(true) // left through the respawn button
       else this.dive(dt)
+    } else if (this.phase === 'drop') {
+      if (p.y > -START / 2) this.finish(true)
+      else this.dropped(dt)
+    } else if (this.phase === 'passed') {
+      if (this.t > PASSED - FADE) this.hud.fade(true)
+      if (this.t > PASSED) this.goOn()
     } else if (this.phase === 'out') this.sink(dt)
     else if (this.phase === 'rise') this.climb(dt)
     else if (this.phase === 'cleared' && this.t > CLEARED) this.finish(false)
@@ -544,7 +665,10 @@ export class Dive {
     const depth = Math.max(0, -y)
     this.abyss = smoothstep(depth, 2, 30)
     this.world.view = this.view
-    this.world.update(dt, Math.min(0, y))
+    if (this.world.group.visible) this.world.update(dt, Math.min(0, y))
+    if (this.phase === 'idle' && this.shortcut.group.visible) this.shortcut.buildOne()
+    const paid = this.shortcut.update(dt, y, player.renderPosition, this.phase === 'drop', this.view)
+    if (paid && this.run) this.collect(paid)
     this.debris.update(dt)
     this.lights(depth)
     const got = this.loot.update(dt, player.renderPosition, this.phase === 'run', this.world.view)
@@ -560,7 +684,7 @@ export class Dive {
     this.music.update(real, this.active || depth > 3 ? smoothstep(depth, 0, 12) : 0, speed, Math.min(1, (this.run?.combo ?? 0) / 16))
     this.preview()
     this.showWay()
-    if (this.run && this.active) this.hud.update(real, this.run, { standing: player.grounded && this.phase === 'run', best: this.progress.best, breath: this.breath, meter: this.look.rules.meter ? this.meter : -1 })
+    if (this.run && this.active && this.phase !== 'drop') this.hud.update(real, this.run, { standing: player.grounded && this.phase === 'run', best: this.progress.best, breath: this.breath, meter: this.look.rules.meter ? this.meter : -1 })
   }
 
   private dive(dt: number): void {
@@ -932,7 +1056,11 @@ export class Dive {
     this.hud.news({ cool: 'Refreshed!', slow: 'Time slows down', small: 'You are tiny!', shield: 'Nothing can hurt you' }[kind], '#ffffff')
   }
   get layer(): number {
-    return this.look.index
+    return this.phase === 'drop' ? Math.max(0, this.dropping) : this.look.index
+  }
+  // The eggs that lie about where the player is.
+  get eggs(): WildEgg[] {
+    return this.world.group.visible ? this.world.eggs : []
   }
   // How big the avatar is drawn.
   get scale(): number {
@@ -1059,7 +1187,7 @@ export class Dive {
   // Glow without lights: mushrooms, the gate, the room's crack, the heart.
   private lights(depth: number): void {
     const { fx } = this
-    if (this.phase === 'idle' && depth < 0.5) return
+    if ((this.phase === 'idle' && depth < 0.5) || this.shortcut.group.visible) return
     const { light } = this.look
     const sense = owns(this.progress.save, 'Treasure Sense')
     for (const it of this.world.items) {
@@ -1196,9 +1324,12 @@ export class Dive {
     const run = this.run!
     const p = player.position
     run.fallTo(this.world.length)
-    this.phase = 'cleared'
+    const on = this.progress.save.dive
+    const further = !!on && on.layer < on.to
+    this.phase = further ? 'passed' : 'cleared'
+    if (further) player.held = true
     this.t = 0
-    this.hud.big(`${LAYERS[this.look.index].name.toUpperCase()} CLEARED!`)
+    this.hud.big(further ? `ON TO ${LAYERS[this.look.index + 1].name.toUpperCase()}!` : `${LAYERS[this.look.index].name.toUpperCase()} CLEARED!`)
     this.audio.play('perfect', 1)
     this.audio.play('Legendary', 0.8)
     this.fx.burst(p.x, p.y + 0.5, p.z, '#ffd84a', 3)
@@ -1259,7 +1390,7 @@ export class Dive {
       this.hud.leave()
       return this.close()
     }
-    this.hud.results(result, run, this.progress)
+    this.hud.results(result, run, this.progress, this.legs)
   }
 
   // The player already stands in the Hub; this only puts the window away.

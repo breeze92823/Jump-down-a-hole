@@ -560,10 +560,16 @@
   text-align: center;
 }
 .results .dare,
+.results .long,
 .results .to-next {
   min-width: 0;
   white-space: normal;
   text-align: center;
+}
+.results .long {
+  font: 600 16px 'Fredoka', sans-serif;
+  text-shadow: none;
+  color: #ffe27a;
 }
 .results .dare {
   font: 600 18px 'Fredoka', sans-serif;
@@ -735,6 +741,7 @@
   .results .grit,
   .results .to-next,
   .results .dare,
+  .results .long,
   .results .needs,
   .results .found {
     grid-column: 1;

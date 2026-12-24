@@ -650,10 +650,11 @@ export function buildEyes(dark = '#140b09', light = '#ffd23a'): Model {
   return { solid: b.build(), glow: g.build() }
 }
 
+export const buildWalls = (): Omit<LayerArt['walls'], 'door'> => ({ top: buildWall('top'), a: buildWall('a'), b: buildWall('b') })
 export function buildArt(): LayerArt {
   return {
     models: buildModels(),
-    walls: { top: buildWall('top'), a: buildWall('a'), b: buildWall('b'), door: buildWall('door') },
+    walls: { ...buildWalls(), door: buildWall('door') },
     rooms: [0, 1, 2].map((i) => buildRoom(i)),
     eyes: buildEyes(),
     shards: Object.fromEntries(SHARDS.map((k) => [k, buildShard(k)])) as Record<Shard, BufferGeometry>,

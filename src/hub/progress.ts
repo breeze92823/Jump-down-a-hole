@@ -3,7 +3,7 @@
 // and passes on what happened.
 import { LAYERS, WINS_SHOP, WORLDS } from '../hole/balance'
 import type { Line } from '../hole/balance'
-import { isFree, isWorldEnd, lineCap, linePrice, readiness, toughnessCap, toughnessGate, toughnessPrice } from '../hole/economy'
+import { isFree, isWorldEnd, lineCap, linePrice, readiness, toughnessCap, toughnessGate, toughnessPrice, wayFrom } from '../hole/economy'
 import type { Levels } from '../hole/economy'
 import { GOALS, TRAIN_GOAL, bossWaits, challengesDone, finished, gritOf, hpCap, repHp, weightLbs } from '../hole/game'
 import type { DiveOutcome, Goal, Save } from '../hole/game'
@@ -82,9 +82,21 @@ export class Progress {
   get layer(): number {
     return this.save.layer
   }
-  // Where the next jump starts.
+  // The layer the next jump is for...
   get start(): number {
     return this.save.start
+  }
+  // ...and the first one on the way there that has to be fallen through in full.
+  get way(): number {
+    return wayFrom(this.start, this.weight)
+  }
+  // Weights still missing for the first closed shortcut on the way to a layer; null = straight there.
+  longWay(layer: number): { from: number; to: number; need: number; name: string } | null {
+    const from = wayFrom(layer, this.weight)
+    if (from >= layer) return null
+    let first = 0
+    while (readiness(first, this.weight) >= 1) first++
+    return { from, to: layer, need: toughnessGate(first) - this.weight, name: LAYERS[first].name }
   }
   get goal(): Goal {
     return GOALS[this.save.goal]
@@ -158,6 +170,8 @@ export class Progress {
     const name = LAYERS[s.layer + 1]?.name ?? 'the end'
     if (bossWaits(s)) return `Jump in and defeat ${WORLDS[world - 1].boss.name}!`
     const bottom = `Reach the bottom of ${LAYERS[s.layer].name} to open ${name}!`
+    const long = this.longWay(s.layer)
+    if (long) return `${long.need} more ${long.need > 1 ? 'weights open' : 'weight opens'} the ${long.name} shortcut!`
     if (!this.needsWeights) return !isFree(s.layer) && !this.atCap ? 'Train at the gym with your new weight' : bottom
     if (this.canUpgrade) return `A heavier weight makes ${LAYERS[s.layer].name} safer: buy it!`
     if (!this.atCap) return 'Train at the gym with your new weight'

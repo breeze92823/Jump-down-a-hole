@@ -66,7 +66,19 @@ export async function play({ skill = 1, sprint = false, limit = 180, speed = 1, 
   let off = null
   let decideAt = 0
   while (dive.phase === 'idle' && performance.now() - t0 < 5000) await frame()
+  let place = ''
   while (dive.active && performance.now() - t0 < limit * 1000) {
+    if (dive.phase === 'drop' || dive.phase === 'passed') {
+      steer(0, 0)
+      g.input.dive = g.input.brake = false
+      await frame()
+      continue
+    }
+    if (place !== `${dive.layer}`) {
+      place = `${dive.layer}`
+      lowest = Infinity
+      lowAt = 0
+    }
     window.botAt = [dive.layer + 1, Math.round(p.y), g.player.grounded]
     // No way down for half a minute of game time: says where and why.
     const now0 = session.now()
@@ -243,12 +255,16 @@ const breath = () => new Promise((r) => {
 // How often a single dive reaches the bottom with only a part of the layer's weights
 // (share as economy.ts readiness; null = not one weight), for up to `seconds`.
 //   bot.odds([[1, null, 0.6], [2, 0.5, 1]]) -> window.odds.rows: layer, weights, skill, bottoms/dives, usual reach
+let heard = () => {}
+session.game.on((e) => e.type === 'dive' && heard(e.result))
 export async function odds(cases, { n = 20, seconds = 50 } = {}) {
   const { hpCap, newSave } = await import('/src/hole/game.ts')
   const { toughnessGate } = await import('/src/hole/economy.ts')
   const { LAYERS } = await import('/src/hole/balance.ts')
   window.bot.manual = true
   const seen = cases.map(() => [])
+  // Where the long way ended: layer -> dives.
+  const deepest = cases.map(() => ({}))
   const until = performance.now() + seconds * 1000
   const out = (window.odds = { rows: [], done: false })
   for (let i = 0; i < n && performance.now() < until; i++)
@@ -257,9 +273,12 @@ export async function odds(cases, { n = 20, seconds = 50 } = {}) {
       document.querySelector('.results .close')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
       Object.assign(session.save, newSave(Date.now(), (Math.random() * 2 ** 31) | 0), { goal: 5, dives: 9 })
       be({ layer, toughness, hp: hpCap(toughness), bosses: Math.floor(layer / 4) })
+      let last = null
+      heard = (r) => (last = r)
       await dives(1, { skill, limit: 15 })
+      deepest[k][last.layer] = (deepest[k][last.layer] ?? 0) + 1
       seen[k].push(session.save.clears[layer] ? 101 : Math.round(session.save.reach[layer] * 100))
-      out.rows[k] = `${layer} w${toughness} (${share}) skill ${skill}: ${seen[k].filter((r) => r > 100).length}/${seen[k].length}, usual ${[...seen[k]].sort((a, b) => a - b)[seen[k].length >> 1]}%`
+      out.rows[k] = `${layer} w${toughness} (${share}) skill ${skill}: ${seen[k].filter((r) => r > 100).length}/${seen[k].length}, usual ${[...seen[k]].sort((a, b) => a - b)[seen[k].length >> 1]}%, ended in ${JSON.stringify(deepest[k])}`
       await breath()
     }
   out.done = true

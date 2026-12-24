@@ -1,4 +1,4 @@
-import { buildGlimpse, buildThemeArt } from './art'
+import { buildGlimpse, buildThemeArt, buildThemeWalls } from './art'
 import type { Theme } from './art'
 import { LAYERS } from './balance'
 import type { Kind } from './kit'
@@ -210,6 +210,7 @@ export const LAYER_LOOKS: LayerLook[] = [
       discoveries: LORE[index],
       rare: RARE_NAMES[index],
       build: () => buildThemeArt(theme),
+      walls: () => buildThemeWalls(theme),
     }
   }),
 ]

@@ -68,6 +68,7 @@ export interface LayerLook {
   rules: LayerRules
   music: { root: number; minor: boolean; pace: number; voice: OscillatorType } // music.ts
   build(): LayerArt
+  walls(): Omit<LayerArt['walls'], 'door'> // only these, for the shortcut past it
   // What shows through the floor: the first look at the layer below (world.ts).
   glimpse?: { name: string; color: string; build(): Model }
 }

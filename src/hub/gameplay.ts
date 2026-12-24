@@ -6,7 +6,7 @@ import { cameraMood } from '../camera.js'
 import { LAYERS, WINS_SHOP, WORLDS } from '../hole/balance'
 import { eggKind, petKind } from '../hole/catalog'
 import { Dive } from '../hole/dive'
-import { isFree } from '../hole/economy'
+import { isFree, toughnessGate } from '../hole/economy'
 import { petPays } from '../hole/game'
 import { finished } from '../hole/game'
 import { DiveHud } from '../hole/hud'
@@ -174,6 +174,13 @@ export function createGameplay(scene: Scene, hub: Hub, camera: PerspectiveCamera
         }, 1600)
     }
   })
+  progress.on((e) => {
+    if (e.type !== 'weight') return
+    const open = LAYERS.findIndex((_, i) => !isFree(i) && toughnessGate(i) === progress.weight)
+    if (open < 0 || open >= progress.layer) return
+    audio.play('goal', 0.9)
+    big('Shortcut unlocked!', `You now drop straight past ${LAYERS[open].name}`)
+  })
   // A large line over the Hub.
   const banner = document.createElement('div')
   banner.className = 'hub-banner'
@@ -330,7 +337,7 @@ export function createGameplay(scene: Scene, hub: Hub, camera: PerspectiveCamera
       guide.update(dt, progress.goal, progress.canUpgrade, gym.training || p.y < -1 || diveHud.open || menu.open || finished(session.save), p.x, p.z)
       holder.firstPerson = isFirstPerson()
       view.wildLayer = dive.layer
-      view.wild = near && p.y > -1 && !dive.active ? [] : dive.world.eggs
+      view.wild = near && p.y > -1 && !dive.active ? [] : dive.eggs
       view.carried = dive.active ? (dive.run?.egg ?? null) : null
       if ((sendIn -= real) <= 0) {
         sendIn = 1 / 12

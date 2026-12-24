@@ -1,6 +1,6 @@
 import type { LayerLook } from '../layer'
 import { LORE, RARE_NAMES } from '../lore'
-import { buildArt } from './models'
+import { buildArt, buildWalls } from './models'
 import { ROOT_SECTIONS } from './sections'
 
 const BARK = ['#a9592f', '#8b4526', '#bd6c38', '#ffb66c']
@@ -31,4 +31,5 @@ export const ROOT_HOLLOW: LayerLook = {
   rules: { hint: 'Hold DIVE to smash through stumps!' },
   music: { root: 50, minor: true, pace: 112, voice: 'triangle' },
   build: buildArt,
+  walls: buildWalls,
 }

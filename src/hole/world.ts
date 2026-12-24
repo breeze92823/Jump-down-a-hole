@@ -353,6 +353,14 @@ export class ShaftWorld {
     return y < py + BEHIND && y > py - ahead
   }
 
+  // Out of sight and out of the way: nothing of it is solid. update() brings it back.
+  sleep(): void {
+    this.group.visible = false
+    for (const it of this.items) this.dropCollider(it)
+    for (const w of this.wallColliders) w.collider.setEnabled(false)
+    this.wallTop = this.windowAt = Number.NaN
+  }
+
   // --- Every frame ----------------------------------------------------------------------
   update(dt: number, py: number): void {
     this.time += dt

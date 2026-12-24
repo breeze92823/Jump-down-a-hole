@@ -328,6 +328,8 @@ export class Menu {
     const next = LAYERS[s.layer + 1]
     const tick = (ok: boolean, text: string, of = ''): string => `<li class="${ok ? 'ok' : ''}"><i></i><span>${text}</span><b>${of}</b></li>`
     const danger = p.danger(s.layer)
+    const long = p.longWay(s.start)
+    const way = long ? `<p class="way long">The long way: your jump starts in ${LAYERS[long.from].name} and goes on to ${LAYERS[long.to].name} without healing. ${long.need} more ${long.need > 1 ? 'weights open' : 'weight opens'} the ${long.name} shortcut.</p>` : s.start ? `<p class="way">Shortcut open: you drop straight to ${LAYERS[s.start].name}.</p>` : ''
     const challenges = (n: number): string => challengesOf(n).map((c, i) => tick(challengeDone(s, n, i), c.text, `${s.challenges[n][i] ?? 0}/${c.goal}`)).join('')
     const need = finished(s) ? '' : `<div class="need"><h3>${next ? `To open ${next.name}` : 'To reach the end'}</h3><ul>
       ${tick(s.clears[s.layer] > 0, `Reach the bottom of ${here.name}`, pct(s.reach[s.layer]))}
@@ -347,7 +349,7 @@ export class Menu {
       })
       return `<h3>${i * 4 > s.layer ? '???' : w.name}</h3>${layers.join('')}`
     })
-    return again + need + worlds.join('') + extra
+    return again + (way ? `<div class="need">${way}</div>` : '') + need + worlds.join('') + extra
   }
 
   private shop(): string {

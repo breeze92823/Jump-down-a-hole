@@ -1,5 +1,5 @@
 import { CONTENT, DIVE, EGGS, FARM, HOLE_END, LAYERS, WINS_SHOP, WORLDS } from '../src/hole/balance'
-import { LINE_IDS, carryShare, divePay, eggPrice, eggSize, eggTier, farmFactor, farmStore, hatchSlot, isFree, isWorldEnd, isWorldStart, layerContent, lineCap, linePrice, missingFor, petRate, readiness, shownDepth, toughnessCap, toughnessGate, toughnessPrice, winsFor } from '../src/hole/economy'
+import { LINE_IDS, carryShare, divePay, dropPay, dropSeconds, eggPrice, eggSize, eggTier, farmFactor, farmStore, hatchSlot, isFree, isWorldEnd, isWorldStart, layerContent, lineCap, linePrice, missingFor, petRate, readiness, shownDepth, toughnessCap, toughnessGate, toughnessPrice, wayFrom, winsFor } from '../src/hole/economy'
 import type { DiveKind, Levels } from '../src/hole/economy'
 import { dareChance } from './players'
 import type { Persona } from './players'
@@ -27,6 +27,7 @@ export interface Run {
   active: number // Money earned by playing
   farm: number // Money paid out by the farm
   pets: number // of the 96 layer pets
+  long: number // jumps that went the long way
   early: number[] // readiness with which each layer's bottom was reached
 }
 
@@ -41,13 +42,16 @@ export function mulberry32(seed: number): () => number {
   }
 }
 
+// x on the odds of a layer's bottom for whoever comes hurt from the one above. An assumption:
+// the bot got too few people that far to measure it (bot.odds).
+const LEG = 0.5
 const HARD_STOP = 200 * 3600 // s; a run this long is stuck
 
 export function simulate(p: Persona, seed: number): Run {
   const rand = mulberry32(seed)
   const around = (x: number, spread: number): number => x * (1 + (rand() * 2 - 1) * spread)
   const zero = (): Record<Activity, number> => ({ dive: 0, boss: 0, pets: 0, gym: 0, secrets: 0 })
-  const run: Run = { opens: [0], dives: LAYERS.map(() => 0), spent: zero(), spentByLayer: LAYERS.map(zero), diveSeconds: LAYERS.map(() => []), buys: [], tools: [], winsBuys: [], winsLeft: 0, news: [0], small: [0], medium: [0], big: [0], sameGoal: 0, levelCost: 0, streak: 0, active: 0, farm: 0, pets: 0, early: [] }
+  const run: Run = { opens: [0], dives: LAYERS.map(() => 0), spent: zero(), spentByLayer: LAYERS.map(zero), diveSeconds: LAYERS.map(() => []), buys: [], tools: [], winsBuys: [], winsLeft: 0, news: [0], small: [0], medium: [0], big: [0], sameGoal: 0, levelCost: 0, streak: 0, active: 0, farm: 0, pets: 0, long: 0, early: [] }
 
   let t = 0 // active seconds
   let session = 0
@@ -140,7 +144,45 @@ export function simulate(p: Persona, seed: number): Run {
       mark(run.small)
     }
 
+    // Murals, notes, creatures and the rare event, met on any dive.
+    const discover = (): void => {
+      if (discoveries >= hidden) return
+      const quiet = t / 60 - run.news[run.news.length - 1]
+      if (quiet < CONTENT.hintMinutes && rand() >= 0.02) return
+      discoveries++
+      if (discoveries % CONTENT.muralPieces === 0) mark(run.medium)
+      mark(run.news)
+      mark(run.small)
+    }
     const dive = (kind: DiveKind): void => {
+      // The way down: past the shortcuts in one drop, then every layer without its weights in full.
+      const from = wayFrom(layer, toughness)
+      const drop = dropSeconds(from)
+      let above = 0 // s in those layers
+      let brought = 0 // Money from them
+      let down = true
+      for (let i = from; i < layer && down; i++) {
+        // Hurt from the layers before, and nothing heals.
+        down = rand() < dareChance(p.skill, readiness(i, toughness)) * (i > from ? LEG : 1)
+        const got = down ? 1 : 0.5 + rand() * 0.35
+        above += around(LAYERS[i].dive * (0.35 + 0.65 * got), 0.08) * p.diveTime
+        brought += Math.round(divePay(i, levels, { kind: 'push', reach: got, combo: around(p.skill, 0.2), knockedOut: !down, bounty: false }) * carryShare(i, toughness) * (i === from ? dropPay(i, from) : 1))
+      }
+      if (from < layer) run.long++
+      if (!down) {
+        spend('dive', drop + above + DIVE.resultSeconds + p.between)
+        run.dives[layer]++
+        totalDives++
+        const farm = Math.floor(bank)
+        spend('pets', 4 * p.pace)
+        bank -= farm
+        money += brought + farm
+        run.active += brought
+        run.farm += farm
+        mark(run.small)
+        discover()
+        return
+      }
       const progress = Math.max(-0.5, Math.min(1, (toughness - gateBefore) / def.toughness))
       // The danger zone holds back whoever has not all the weights (0.6 to 0.7 for the bot).
       const further = progress < 1 ? 0.25 : DIVE.fullReach - DIVE.startReach
@@ -149,14 +191,14 @@ export function simulate(p: Persona, seed: number): Run {
       const lastTry = !checkpoint && ready() && checkpointDives >= DIVE.gritTries - 1
       if (lastTry) reach = 1
       // Without the weights the last stretch is up to skill alone.
-      const dared = !ready() && !checkpoint && kind === 'push' && rand() < dareChance(p.skill, readiness(layer, toughness))
+      const dared = !ready() && !checkpoint && kind === 'push' && rand() < dareChance(p.skill, readiness(layer, toughness)) * (from < layer ? LEG : 1)
       const knockedOut = !lastTry && !dared && kind !== 'boss' && rand() < p.knockout
       if (knockedOut) reach *= 0.85
       reach = dared ? 1 : Math.min(ready() ? 1 : 0.95, Math.max(0.2, reach))
       const length = kind === 'boss' ? world.boss.seconds * (0.7 + 0.3 * rand()) : around(def.dive * (0.35 + 0.65 * reach), 0.08) * p.diveTime
       run.diveSeconds[layer].push(length)
       const share: Activity = kind === 'boss' || kind === 'hunt' || kind === 'trial' ? 'boss' : kind === 'explore' ? 'secrets' : 'dive'
-      spend(share, length + DIVE.resultSeconds + p.between)
+      spend(share, drop + above + length + DIVE.resultSeconds + p.between)
       run.dives[layer]++
       totalDives++
       streak = kind === lastKind ? streak + 1 : 1
@@ -169,7 +211,7 @@ export function simulate(p: Persona, seed: number): Run {
         bounty = 0
         mark(run.small)
       }
-      const pay = Math.round(divePay(layer, levels, { kind, reach, combo: around(p.skill, 0.2), knockedOut, bounty: bountyDone }) * carryShare(layer, toughness))
+      const pay = Math.round(divePay(layer, levels, { kind, reach, combo: around(p.skill, 0.2), knockedOut, bounty: bountyDone }) * carryShare(layer, toughness) * (from === layer ? dropPay(layer, from) : 1)) + brought
       // Past the collector whenever there is something worth the walk.
       const farm = bank > pay * 0.2 ? Math.floor(bank) : 0
       if (farm) spend('pets', 4 * p.pace)
@@ -254,16 +296,7 @@ export function simulate(p: Persona, seed: number): Run {
           mark(run.news)
         }
       }
-      // Murals, notes, creatures and the rare event, met on any dive.
-      if (discoveries < hidden) {
-        const quiet = t / 60 - run.news[run.news.length - 1]
-        if (quiet >= CONTENT.hintMinutes || rand() < 0.02) {
-          discoveries++
-          if (discoveries % CONTENT.muralPieces === 0) mark(run.medium)
-          mark(run.news)
-          mark(run.small)
-        }
-      }
+      discover()
     }
     let masteryRuns = 0
 

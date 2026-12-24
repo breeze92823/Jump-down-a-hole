@@ -1,6 +1,6 @@
 import { DARE, LAYERS } from './balance'
 import type { Tally } from './catalog'
-import { carryShare, divePay, layerEnd, perilAt, restAt, safeReach, shownDepth, strainAt, toughnessGate } from './economy'
+import { carryShare, divePay, dropPay, layerEnd, perilAt, restAt, safeReach, shownDepth, strainAt, toughnessGate } from './economy'
 import { speedOf } from './fall'
 import { bountyOf, gritOf, guard, hpCap, lootFactor, owns, parOf, teamHelp } from './game'
 import type { DiveReport, Egg, Save } from './game'
@@ -22,6 +22,13 @@ export const RUN = {
   smash: 0.18, // share of a landing's damage that breaking through something big costs
   mercy: 0.8, // s without damage after a hit
   revive: 0.5, // health after a Second Wind
+}
+
+// What comes along from the layer above on the long way down.
+export interface Carried {
+  health: number // 0..1
+  revives: number
+  egg: Egg | null
 }
 
 export class Run {
@@ -47,14 +54,17 @@ export class Run {
   private taken = 0 // all damage, in shares of max health, also what went beyond the last bit
   private rested = 0 // the same for healing
 
-  constructor(readonly layer: number, private save: Save, seed: number, readonly boss: boolean) {
-    this.maxHealth = this.health = save.hp
+  // passed = layers the shortcut went past on the way here.
+  constructor(readonly layer: number, private save: Save, seed: number, readonly boss: boolean, private passed = 0, readonly above: Carried | null = null) {
+    this.maxHealth = save.hp
+    this.health = above ? Math.max(1, Math.round(save.hp * above.health)) : save.hp
     this.bounty = bountyOf(seed)
     this.toughness = (guard(layer, save.hp) * (1 + teamHelp(save, 'armour'))) / (1 - gritOf(save, layer, boss))
     this.speed = speedOf(layer)
     this.comboTime = RUN.comboTime * (1 + teamHelp(save, 'combo') + 0.02 * save.lines.combo + (owns(save, 'Long Combo') ? 0.35 : 0))
-    this.regen = RUN.regen * (1 + teamHelp(save, 'heal') * 3)
-    this.revives = owns(save, 'Second Wind') ? 1 : 0
+    this.regen = above ? 0 : RUN.regen * (1 + teamHelp(save, 'heal') * 3)
+    this.revives = above ? above.revives : owns(save, 'Second Wind') ? 1 : 0
+    this.egg = above?.egg ?? null
   }
 
   get reach(): number {
@@ -80,7 +90,7 @@ export class Run {
   pay(knockedOut: boolean): number {
     const reach = this.boss ? Math.max(this.reach, this.hits / 3) : this.reach
     const combo = Math.min(1, this.points / (parOf(this.layer) * Math.max(0.15, this.reach)))
-    return Math.round(divePay(this.layer, this.save.lines, { kind: this.boss ? 'boss' : 'push', reach, combo, knockedOut, bounty: this.bountyDone }) * lootFactor(this.save) * carryShare(this.layer, this.save.toughness))
+    return Math.round(divePay(this.layer, this.save.lines, { kind: this.boss ? 'boss' : 'push', reach, combo, knockedOut, bounty: this.bountyDone }) * lootFactor(this.save) * carryShare(this.layer, this.save.toughness) * dropPay(this.layer, this.passed))
   }
 
   fallTo(metres: number): void {
@@ -146,10 +156,11 @@ export class Run {
   // 0 = the ones there are, trained to the end; null = the recommended ones would not have been either.
   get rescue(): number | null {
     const { layer, save, reach } = this
+    const began = this.above?.health ?? 1
     const now = guard(layer, save.hp) / strainAt(layer, save.toughness, reach)
     for (let n = 0; n <= Math.max(0, toughnessGate(layer) - save.toughness); n++) {
       const then = guard(layer, hpCap(save.toughness + n)) / strainAt(layer, save.toughness + n, reach)
-      if ((this.taken * now) / then < 1 + this.rested) return n
+      if ((this.taken * now) / then < began + this.rested) return n
     }
     return null
   }
@@ -191,7 +202,11 @@ export class Run {
     return lost
   }
 
+  // Into the next layer.
+  get carried(): Carried {
+    return { health: this.health / this.maxHealth, revives: this.revives, egg: this.egg }
+  }
   report(out: boolean): DiveReport {
-    return { fallen: this.fallen, points: Math.round(this.points), tally: { ...this.tally }, out, egg: this.egg ? this.eggIndex : -1, found: [...this.found], hits: this.hits }
+    return { fallen: this.fallen, points: Math.round(this.points), tally: { ...this.tally }, out, egg: this.eggIndex, found: [...this.found], hits: this.hits }
   }
 }

@@ -97,6 +97,7 @@ export class DiveHud {
   private newsLeft = 0
   private hintLeft = 0
   private shownPay = 0
+  private brought = 0
   private count: { t: number; result: DiveOutcome; run: Run; ticks: number } | null = null
   private layer = 0
 
@@ -131,9 +132,12 @@ export class DiveHud {
   }
 
   // --- During the dive -----------------------------------------------------------
-  begin(run: Run, name: string, look: LayerLook, save: Save): void {
+  // brought = Money of the layers above on the long way, which is already the player's.
+  begin(run: Run, name: string, look: LayerLook, save: Save, brought = 0): void {
     this.layer = run.layer
-    this.loot = this.shownPay = 0
+    this.brought = brought
+    this.loot = 0
+    this.shownPay = brought
     this.root.classList.add('in-dive')
     this.bossBar.classList.remove('on')
     const { meter } = look.rules
@@ -146,14 +150,31 @@ export class DiveHud {
       this.toolButton.querySelector('path')!.setAttribute('d', TOOL_ICONS[save.tool])
       this.toolButton.setAttribute('aria-label', toolName(save.tool))
     }
-    this.egg(null)
-    this.write(this.layerText, name)
-    this.layerText.style.color = look.text
+    this.egg(run.egg)
+    this.place(name, look.text)
+    this.combo.classList.remove('on')
+    this.endButton.classList.add('off')
+    this.write(this.endText, 'Land first!')
+    this.breath.classList.remove('on')
+    this.meter.classList.remove('on')
     const { world } = LAYERS[run.layer]
     // The current world's layers; what has not been reached yet stays a secret.
     this.segments.innerHTML = LAYERS.flatMap((l, k) => (l.world === world ? [`<s style="background:${LAYER_LOOKS[k].bar}"><span>${k <= save.layer + 1 ? l.name : '???'}</span></s>`] : [])).join('') + `<s class="beyond"><span>${world < WORLDS.length ? '???' : 'THE END'}</span></s>`
     this.bar.classList.add('names')
     setTimeout(() => this.bar.classList.remove('names'), 4200)
+  }
+  place(name: string, color: string): void {
+    this.write(this.layerText, name)
+    this.layerText.style.color = color
+  }
+  // On the shortcut: the metres race by.
+  passing(name: string, color: string, layer: number, through: number): void {
+    this.place(name, color)
+    const { from } = LAYERS[layer]
+    const depth = from + (layerEnd(layer) - from) * through
+    this.write(this.depthText, depthText(depth))
+    this.write(this.tagText, depthText(depth))
+    this.tag.style.top = `${this.onBar(depth) * 100}%`
   }
   // 0..1 down the bar: every layer is as tall as the others.
   private onBar(metres: number): number {
@@ -162,7 +183,7 @@ export class DiveHud {
     let k = first
     while (LAYERS[k + 1]?.world === world && metres >= LAYERS[k + 1].from) k++
     const { from } = LAYERS[k]
-    return Math.min(1, (k - first + Math.min(1, (metres - from) / (layerEnd(k) - from))) / 5)
+    return Math.min(1, (k - first + Math.min(1, Math.max(0, (metres - from) / (layerEnd(k) - from)))) / 5)
   }
 
   news(text: string, color: string): void {
@@ -294,10 +315,10 @@ export class DiveHud {
     this.write(this.tagText, depthText(run.depth))
     this.tag.style.top = `${this.onBar(run.depth) * 100}%`
     this.bestTick.style.top = `${this.onBar(Math.max(s.best, run.depth)) * 100}%`
-    const pay = run.pay(false)
+    const pay = this.brought + run.pay(false)
     this.shownPay += (pay - this.shownPay) * (1 - Math.exp(-9 * dt))
     if (Math.abs(pay - this.shownPay) < 0.6) this.shownPay = pay
-    this.loot = Math.round(this.shownPay)
+    this.loot = Math.round(this.shownPay - this.brought)
     this.endButton.classList.toggle('off', !s.standing)
     this.write(this.endText, s.standing ? `+$${money(this.shownPay)}` : 'Land first!')
     this.combo.classList.toggle('on', run.combo >= 2)
@@ -340,7 +361,9 @@ export class DiveHud {
     this.loot = 0
     this.card.classList.remove('show')
   }
-  results(result: DiveOutcome, run: Run, progress: Progress): void {
+  // legs = the layers passed on the long way before the last one.
+  results(last: DiveOutcome, run: Run, progress: Progress, legs: DiveOutcome[] = []): void {
+    const result = { ...last, best: last.best || legs.some((l) => l.best), money: legs.reduce((n, l) => n + l.money, last.money), wins: legs.reduce((n, l) => n + l.wins, last.wins), found: [...legs.flatMap((l) => l.found), ...last.found] }
     this.leave()
     this.root.classList.add('results-open')
     document.exitPointerLock?.()
@@ -350,7 +373,8 @@ export class DiveHud {
     const title = result.beaten ? `${boss} is beaten!` : result.boss && !out ? `${boss} got away!` : result.cleared ? `${name} cleared!` : out ? 'Knocked out!' : 'Run complete!'
     const row = (label: string, id: string): string => `<li><span>${label}</span><b data-id="${id}"></b></li>`
     const eggText = egg ? (full ? 'Your egg bag is full: hatch some eggs first' : `${eggLabel(egg)}: hatch it in your plot!`) : lost ? `You dropped your ${eggLabel(lost)}. END RUN keeps it safe!` : ''
-    const done = result.challenges.map((i) => `<div class="bounty done"><i></i>Challenge done: ${challengesOf(layer)[i].text}</div>`).join('')
+    const done = [...legs, last].flatMap((l) => l.challenges.map((i) => `<div class="bounty done"><i></i>Challenge done: ${challengesOf(l.layer)[i].text}</div>`)).join('')
+    const long = out ? progress.longWay(progress.start) : null
     const tough = out && !!progress.danger(layer)
     const rescue = tough ? run.rescue : null
     const reached = `You reached ${Math.floor(run.reach * 100)}%!`
@@ -365,8 +389,9 @@ export class DiveHud {
       <ul>${row('Loot', 'money')}${result.wins ? row('Wins', 'wins') : ''}${row('Best combo', 'combo')}${row('Smashed', 'smash')}${row('Perfect landings', 'perfect')}</ul>
       ${done || `<div class="bounty ${run.bountyDone ? 'done' : ''}"><i></i>${run.bounty.text}</div>`}
       ${eggText ? `<div class="egg ${shownEgg ? '' : 'lost'}">${shownEgg}<span>${eggText}</span></div>` : ''}
-      ${result.found.length ? `<div class="found"><span>New discoveries</span>${result.found.map((id) => `<b>${LAYER_LOOKS[layer].discoveries[Number(id.split('.')[1])].name}</b>`).join('')}</div>` : ''}
+      ${result.found.length ? `<div class="found"><span>New discoveries</span>${result.found.map((id) => `<b>${LAYER_LOOKS[Number(id.split('.')[0])].discoveries[Number(id.split('.')[1])].name}</b>`).join('')}</div>` : ''}
       ${out && progress.grit ? `<div class="grit">Grit: ${Math.round(progress.grit * 100)}% less damage next dive</div>` : ''}
+      ${legs.length || long ? `<div class="long">The long way: ${legs.length} ${legs.length === 1 ? 'layer' : 'layers'} passed.${long ? ` ${long.need} more ${long.need > 1 ? 'weights open' : 'weight opens'} the ${long.name} shortcut!` : ''}</div>` : ''}
       ${result.dare ? '<div class="dare">DAREDEVIL! Hardly any weights!</div>' : ''}
       ${close ? `<div class="needs"><b>${close}</b>${layer === progress.layer && !result.boss ? `<p>To open ${LAYERS[layer + 1]?.name ?? 'the end'}:</p>` : ''}${(layer === progress.layer && !result.boss ? progress.needs : []).map((n) => `<span class="${n.ok ? 'ok' : ''}">${n.text} <i>${n.have}</i></span>`).join('')}</div>` : `<div class="to-next">${progress.nextText}</div>`}
       <button class="close" type="button" aria-label="Close">✕</button>
